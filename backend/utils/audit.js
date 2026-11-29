@@ -3,7 +3,7 @@
 const pool = require('../config/database');
 const logger = require('../config/logger');
 
-const ACTIONS = new Set(['create', 'update', 'delete', 'payment', 'login']);
+const ACTIONS = new Set(['create', 'update', 'delete', 'payment', 'login', 'security']);
 
 /**
  * @param {import('express').Request|null} req   lấy user_id/username từ req.user (hoặc truyền userId/username)

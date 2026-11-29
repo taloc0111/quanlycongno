@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
 import { API_URL, apiGet, storage } from '../services/client';
+import { clearDeviceToken, getDeviceToken, setDeviceToken, twofaApi } from './twofa';
 
 const AuthContext = createContext(null);
 
@@ -14,6 +15,8 @@ function toAuthUser(data) {
     parentId: data.parentId ?? data.parent_id ?? null,
     trialEndsAt: data.trialEndsAt ?? data.trial_ends_at ?? null,
     features: data.features || {},
+    twofaEnabled: !!(data.twofaEnabled ?? data.twofa_enabled ?? false),
+    twofaRequired: !!(data.twofaRequired ?? data.twofa_required ?? false),
   };
 }
 
@@ -37,6 +40,7 @@ async function postJson(path, body) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(data.error || `Lỗi máy chủ (${res.status})`);
+    err.status = res.status;
     err.data = data;
     throw err;
   }
@@ -65,10 +69,49 @@ export function AuthProvider({ children }) {
     setTrialExpired(false);
   }, []);
 
+  /**
+   * Đăng nhập bằng mật khẩu (+ deviceToken nếu thiết bị đã được ghi nhớ). Kết quả:
+   *   { status: 'ok' }                                  — đã lưu phiên
+   *   { status: '2fa', challengeToken, username }       — cần nhập mã 6 số (verify2fa)
+   *   { status: 'setup', setupToken, username }         — quản trị bắt buộc cài 2FA (completeSetup)
+   */
   const login = useCallback(async (username, password) => {
-    const data = await postJson('/auth/login', { username, password });
+    const deviceToken = getDeviceToken(username);
+    const body = { username, password };
+    if (deviceToken) body.deviceToken = deviceToken;
+    const data = await postJson('/auth/login', body);
+    if (data.twoFactorRequired) {
+      // Đã gửi deviceToken mà server vẫn đòi mã → token hết hạn / bị vô hiệu (tắt/bật lại 2FA).
+      if (deviceToken) clearDeviceToken(username);
+      return { status: '2fa', challengeToken: data.challengeToken, username: data.username || username };
+    }
+    if (data.twoFactorSetupRequired) {
+      return { status: 'setup', setupToken: data.setupToken, username: data.username || username };
+    }
     persist(data.token, toAuthUser(data));
-    return data;
+    return { status: 'ok' };
+  }, [persist]);
+
+  /** Bước 2: mã 6 số hoặc mã dự phòng. Lỗi ném Error có .status/.data (data.expired = phiên xác thực hết hạn). */
+  const verify2fa = useCallback(async ({ challengeToken, code, rememberDevice, username }) => {
+    let data;
+    try {
+      data = await twofaApi.verify({ challengeToken, code, rememberDevice: !!rememberDevice });
+    } catch (err) {
+      const e = new Error(err.message);
+      e.status = err.status;
+      e.data = err.data;
+      throw e;
+    }
+    if (data.deviceToken) setDeviceToken(username || data.username, data.deviceToken);
+    persist(data.token, toAuthUser({ twofaEnabled: true, ...data }));
+    return { usedBackupCode: !!data.usedBackupCode, backupCodesRemaining: data.backupCodesRemaining ?? null };
+  }, [persist]);
+
+  /** Lưu phiên trả về từ POST /auth/2fa/enable (đi qua setupToken) sau khi người dùng đã lưu mã dự phòng. */
+  const completeSetup = useCallback((payload) => {
+    if (!payload?.token) throw new Error('Thiếu phiên đăng nhập, vui lòng đăng nhập lại');
+    persist(payload.token, toAuthUser({ twofaEnabled: true, ...payload }));
   }, [persist]);
 
   // Đăng ký tài khoản dùng thử mới (14 ngày).
@@ -145,6 +188,8 @@ export function AuthProvider({ children }) {
       trialDaysLeft,
       trialExpired: trialExpired || (trialDaysLeft !== null && trialDaysLeft <= 0),
       login,
+      verify2fa,
+      completeSetup,
       register,
       forgotPassword,
       resetPassword,
@@ -152,7 +197,7 @@ export function AuthProvider({ children }) {
       updateUser,
       refreshProfile,
     };
-  }, [token, user, trialExpired, login, register, forgotPassword, resetPassword, logout, updateUser, refreshProfile]);
+  }, [token, user, trialExpired, login, verify2fa, completeSetup, register, forgotPassword, resetPassword, logout, updateUser, refreshProfile]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

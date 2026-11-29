@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { UserCircle, Save, KeyRound, Mail, IdCard, CalendarClock, Users } from 'lucide-react';
+import { UserCircle, Save, KeyRound, Mail, IdCard, CalendarClock, Users, ShieldCheck, ShieldOff, RefreshCw, HelpCircle } from 'lucide-react';
 import { api } from './services/client';
 import { useAuth } from './auth/AuthContext';
 import { useFeedback } from './ui/FeedbackContext';
 import { PasswordInput } from './auth/LoginPage';
 import { formatDate } from './utils/format';
-import { Button, Field, Input, Card, Badge, PageHeader, Skeleton, ErrorBanner } from './ui';
+import { Button, Field, Input, Card, Badge, PageHeader, Skeleton, ErrorBanner, Switch, Modal } from './ui';
+import TwoFactorSetup, { BackupCodesPanel } from './auth/TwoFactorSetup';
+import { clearDeviceToken, twofaApi } from './auth/twofa';
 
 const ROLE_LABEL = { admin: 'Quản trị viên', agency: 'Đại lý cấp 1', user: 'Đại lý / Nhân viên' };
 const ROLE_TONE = { admin: 'purple', agency: 'brand', user: 'gray' };
@@ -157,7 +159,212 @@ export default function ProfileApp() {
             </div>
           </form>
         </Card>
+
+        {/* Bảo mật · Xác thực 2 lớp */}
+        <TwoFactorCard username={profile.username || user?.username} />
       </div>
     </div>
+  );
+}
+
+/** Ô nhập mã xác thực cho các thao tác nhạy cảm: 6 số từ app hoặc mã dự phòng. */
+function CodeField({ id, value, onChange }) {
+  return (
+    <Field label="Mã 6 số từ app (hoặc mã dự phòng)" required htmlFor={id} hint="Mất điện thoại thì nhập 1 mã dự phòng dạng XXXX-XXXX.">
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value.toUpperCase())}
+        autoComplete="one-time-code"
+        autoCapitalize="characters"
+        spellCheck={false}
+        maxLength={20}
+        placeholder="123456"
+        className="font-mono tracking-widest"
+      />
+    </Field>
+  );
+}
+
+/** Thẻ "Bảo mật · Xác thực 2 lớp": bật/tắt, số mã dự phòng còn lại, tạo mã mới. */
+function TwoFactorCard({ username }) {
+  const { updateUser } = useAuth();
+  const { toast } = useFeedback();
+  const [status, setStatus] = useState(null); // { enabled, enabledAt, required, backupCodesRemaining }
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [modal, setModal] = useState(null); // 'enable' | 'disable' | 'codes'
+  const [form, setForm] = useState({ password: '', code: '' });
+  const [busy, setBusy] = useState(false);
+  const [newCodes, setNewCodes] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try { setStatus(await twofaApi.status()); }
+    catch (err) { setError(err.message); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const open = (m) => { setForm({ password: '', code: '' }); setNewCodes(null); setModal(m); };
+  const close = () => { setModal(null); setNewCodes(null); setForm({ password: '', code: '' }); };
+
+  const onEnabled = () => {
+    // Server đã bật: cập nhật ngay, kể cả khi người dùng đóng modal trước khi bấm Hoàn tất.
+    setStatus((s) => ({ ...(s || {}), enabled: true, backupCodesRemaining: 10 }));
+    updateUser({ twofaEnabled: true });
+  };
+  const onSetupDone = () => {
+    close();
+    toast.success('Đã bật xác thực 2 lớp');
+    load();
+  };
+
+  const canSubmit = !!form.password && !!form.code.trim();
+
+  const disable = async (e) => {
+    e?.preventDefault();
+    if (!canSubmit) return;
+    setBusy(true);
+    try {
+      await twofaApi.disable(form.password, form.code.trim());
+      clearDeviceToken(username);
+      updateUser({ twofaEnabled: false });
+      close();
+      toast.success('Đã tắt xác thực 2 lớp');
+      load();
+    } catch (err) { toast.error(err.message); }
+    finally { setBusy(false); }
+  };
+
+  const regenerate = async (e) => {
+    e?.preventDefault();
+    if (!canSubmit) return;
+    setBusy(true);
+    try {
+      const res = await twofaApi.regenerateBackupCodes(form.password, form.code.trim());
+      setNewCodes(res.backupCodes || []);
+      setStatus((s) => ({ ...(s || {}), backupCodesRemaining: (res.backupCodes || []).length }));
+    } catch (err) { toast.error(err.message); }
+    finally { setBusy(false); }
+  };
+
+  const enabled = !!status?.enabled;
+  const required = !!status?.required;
+  const remaining = status?.backupCodesRemaining ?? 0;
+
+  return (
+    <Card className="lg:col-span-2">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-3 min-w-0">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600"><ShieldCheck size={18} /></span>
+          <div className="min-w-0">
+            <h3 className="font-bold text-ink">Bảo mật · Xác thực 2 lớp</h3>
+            <p className="text-xs text-ink-muted">
+              Khi đăng nhập, ngoài mật khẩu cần thêm mã 6 số từ app Google / Microsoft Authenticator trên điện thoại.{' '}
+              <button type="button" className="link inline-flex items-center gap-0.5" onClick={() => { window.location.hash = '#help/2fa'; }}>
+                <HelpCircle size={12} /> Xem hướng dẫn
+              </button>
+            </p>
+          </div>
+        </div>
+        {loading ? (
+          <Skeleton className="h-6 w-40" />
+        ) : !error && (
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            {required && <Badge tone="purple" icon={ShieldCheck}>Quản trị yêu cầu</Badge>}
+            <Switch label="Xác thực 2 lớp" checked={enabled} disabled={required && enabled} onChange={(on) => open(on ? 'enable' : 'disable')} />
+          </div>
+        )}
+      </div>
+
+      {error && <div className="mt-3"><ErrorBanner message={error} onRetry={load} /></div>}
+
+      {!loading && !error && (
+        <div className="mt-4 space-y-3">
+          {required && enabled && (
+            <p className="text-xs text-ink-faint">Quản trị viên / đại lý cấp trên yêu cầu tài khoản này luôn bật 2FA nên bạn không tự tắt được. Mất điện thoại thì nhờ họ tắt giúp.</p>
+          )}
+          {enabled ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-muted px-3 py-2 text-sm">
+              <Badge tone="success" dot>Đang bật</Badge>
+              {status?.enabledAt && <span className="text-xs text-ink-faint">từ {formatDate(status.enabledAt)}</span>}
+              <Badge tone={remaining <= 3 ? 'warning' : 'gray'}>Còn {remaining} mã dự phòng</Badge>
+              <Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => open('codes')} className="sm:ml-auto">Tạo mã dự phòng mới</Button>
+            </div>
+          ) : (
+            <p className="rounded-xl bg-surface-muted px-3 py-2 text-sm text-ink-muted">
+              <Badge tone="gray" dot>Chưa bật</Badge>{' '}Bật để người có mật khẩu của bạn cũng không vào được nếu không có điện thoại.
+            </p>
+          )}
+          {enabled && remaining <= 3 && (
+            <p className="text-xs text-warning-700">Sắp hết mã dự phòng: bấm <b>Tạo mã dự phòng mới</b> và lưu lại.</p>
+          )}
+        </div>
+      )}
+
+      {/* Bật: cài 3 bước */}
+      <Modal open={modal === 'enable'} onClose={close} static icon={ShieldCheck} title="Bật xác thực 2 lớp" size="md">
+        {modal === 'enable' && (
+          <TwoFactorSetup account={username} onEnabled={onEnabled} onDone={onSetupDone} onCancel={close} />
+        )}
+      </Modal>
+
+      {/* Tắt */}
+      <Modal
+        open={modal === 'disable'}
+        onClose={close}
+        icon={ShieldOff}
+        title="Tắt xác thực 2 lớp"
+        size="sm"
+        footer={(
+          <>
+            <Button variant="secondary" onClick={close}>Huỷ</Button>
+            <Button variant="danger" icon={ShieldOff} loading={busy} disabled={!canSubmit} onClick={disable}>Tắt 2FA</Button>
+          </>
+        )}
+      >
+        <form onSubmit={disable} className="space-y-3.5">
+          <p className="text-sm text-ink-muted">Sau khi tắt, đăng nhập chỉ cần mật khẩu. Các mã dự phòng và thiết bị đã ghi nhớ hết hiệu lực.</p>
+          <input type="text" name="username" value={username || ''} autoComplete="username" readOnly hidden />
+          <Field label="Mật khẩu hiện tại" required htmlFor="tf-off-pw">
+            <PasswordInput id="tf-off-pw" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} autoComplete="current-password" />
+          </Field>
+          <CodeField id="tf-off-code" value={form.code} onChange={(v) => setForm((f) => ({ ...f, code: v }))} />
+          <button type="submit" className="hidden" aria-hidden />
+        </form>
+      </Modal>
+
+      {/* Tạo mã dự phòng mới */}
+      <Modal
+        open={modal === 'codes'}
+        onClose={close}
+        static={!!newCodes}
+        icon={KeyRound}
+        title="Tạo mã dự phòng mới"
+        size="sm"
+        footer={newCodes ? null : (
+          <>
+            <Button variant="secondary" onClick={close}>Huỷ</Button>
+            <Button icon={RefreshCw} loading={busy} disabled={!canSubmit} onClick={regenerate}>Tạo mã mới</Button>
+          </>
+        )}
+      >
+        {newCodes ? (
+          <BackupCodesPanel codes={newCodes} account={username} onDone={() => { close(); toast.success('Đã tạo 10 mã dự phòng mới'); load(); }} />
+        ) : (
+          <form onSubmit={regenerate} className="space-y-3.5">
+            <p className="text-sm text-ink-muted">Tạo 10 mã mới. <b className="text-ink">Các mã cũ sẽ hết hiệu lực.</b></p>
+            <input type="text" name="username" value={username || ''} autoComplete="username" readOnly hidden />
+            <Field label="Mật khẩu hiện tại" required htmlFor="tf-bc-pw">
+              <PasswordInput id="tf-bc-pw" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} autoComplete="current-password" />
+            </Field>
+            <CodeField id="tf-bc-code" value={form.code} onChange={(v) => setForm((f) => ({ ...f, code: v }))} />
+            <button type="submit" className="hidden" aria-hidden />
+          </form>
+        )}
+      </Modal>
+    </Card>
   );
 }

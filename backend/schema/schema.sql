@@ -668,3 +668,23 @@ BEGIN
          FOR EACH ROW EXECUTE FUNCTION set_updated_at();', t, t);
   END LOOP;
 END $$;
+
+-- ============================================================================
+-- XÁC THỰC 2 LỚP (TOTP) — docs/2FA.md. Chỉ thêm cột/bảng; mặc định TẮT cho mọi tài khoản.
+-- ============================================================================
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret_enc  TEXT;                          -- khoá TOTP đã mã hoá (AES-256-GCM)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_enc TEXT;                          -- khoá đang cài, chưa xác nhận
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled     BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled_at  TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step   BIGINT;                        -- bước TOTP đã dùng gần nhất (chống dùng lại mã)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS twofa_required   BOOLEAN NOT NULL DEFAULT FALSE; -- admin/cấp trên bắt buộc 2FA cho tài khoản này
+ALTER TABLE users ADD COLUMN IF NOT EXISTS twofa_version    INTEGER NOT NULL DEFAULT 0;     -- tăng khi bật/tắt/reset → vô hiệu "thiết bị ghi nhớ"
+
+CREATE TABLE IF NOT EXISTS user_backup_codes (
+  id         SERIAL PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash  VARCHAR(128) NOT NULL,
+  used_at    TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_user_backup_codes_user ON user_backup_codes(user_id);
