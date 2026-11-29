@@ -2,7 +2,9 @@ import { StrictMode, Component } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { applyTheme } from './theme';
+import { startSessionWatch } from './services/session';
 applyTheme(); // đồng bộ class .dark với lựa chọn đã lưu (index.html đã đặt sẵn trước khi tải)
+startSessionWatch(); // tự đăng xuất khi token hết hạn + đồng bộ đăng xuất giữa các tab
 import { AuthProvider } from './auth/AuthContext.jsx';
 import { NavigationProvider } from './hooks/useNavigation.jsx';
 import { FeedbackProvider } from './ui/FeedbackContext.jsx';
