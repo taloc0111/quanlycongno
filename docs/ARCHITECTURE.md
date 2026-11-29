@@ -16,8 +16,8 @@ Trình duyệt tải giao diện từ Vercel, sau đó **gọi thẳng** sang AP
 
 | Phần | Địa chỉ | Ghi chú |
 |---|---|---|
-| Giao diện (Vercel) | https://qlcn.district2.studio | Push lên `master` chỉ tạo bản Preview, phải bấm **Promote to Production** |
-| API (Render) | https://quanlycongno.onrender.com/api | Tự deploy khi merge vào **`master`**. Kiểm tra: `/api/health` |
+| Giao diện (Vercel) | https://qlcn.district2.studio | Production Branch = `main`: merge vào `main` là tự lên production |
+| API (Render) | https://quanlycongno.onrender.com/api | Tự deploy khi merge vào **`main`**. Kiểm tra: `/api/health` |
 | Database (Neon) | PostgreSQL qua `DATABASE_URL` | 28 bảng. Schema tự áp khi backend khởi động |
 
 ## Sơ đồ tổng thể
@@ -57,8 +57,8 @@ flowchart LR
   FW --> V
   API -- "email quên mật khẩu" --> M
   FW -- "email báo giá đạt" --> M
-  GH -. "build website/ → Preview" .-> FE
-  GH -. "merge master → deploy backend/" .-> API
+  GH -. "merge main → deploy website/" .-> FE
+  GH -. "merge main → deploy backend/" .-> API
 ```
 
 Làm ngay trên máy người dùng, không gọi server:
@@ -116,9 +116,9 @@ Render bản free ngủ sau 15 phút không có ai truy cập, và vòng canh d�
 ### Deploy một thay đổi
 
 1. Tạo branch, mở PR. GitGuardian quét secret, Vercel dựng bản Preview.
-2. Merge vào **`master`**. Đây là nhánh mặc định và là nhánh Render deploy. Repo còn nhánh `main` cũ, **đừng mở PR vào `main`**.
+2. Merge vào **`main`**. Đây là nhánh duy nhất: nhánh mặc định trên GitHub, Render và Vercel đều deploy từ đây (thống nhất 29/11/2026, bỏ nhánh `master` cũ).
 3. Render tự build `backend/`. Khi khởi động, server chạy `backend/schema/schema.sql`. File này chỉ dùng `CREATE … IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`, nên không xoá dữ liệu cũ.
-4. Vercel build `website/` nhưng chỉ ra Preview. Vào Vercel bấm **Promote to Production**.
+4. Vercel build `website/` và lên production. Các branch khác chỉ ra bản Preview để xem thử.
 5. Kiểm tra `/api/health` và trang chủ.
 
 ### Quên mật khẩu
@@ -168,7 +168,7 @@ Mẫu đầy đủ: [backend/.env.example](../backend/.env.example).
 ## Cần nhớ
 
 - **File `backend/.env` trên máy dev là cấu hình PROD**: nó trỏ thẳng Neon thật. Không chạy server, script hay test bằng file này. Test backend dùng `DATABASE_URL` trỏ Postgres local; `test/helpers.js` từ chối mọi DB không phải localhost.
-- **Vercel không tự lên production.** Merge xong phải bấm Promote to Production.
+- **Chỉ một nhánh `main`.** Mọi PR mở vào `main`. Render và Vercel đều deploy từ `main`; branch khác chỉ có Preview.
 - **Render free ngủ sau 15 phút.** Lần mở đầu tiên chậm khoảng 30 giây, và vòng Canh vé dừng trong lúc ngủ.
 - **Giữ cố định `TWOFA_ENC_KEY` và `JWT_SECRET`.** Đổi `JWT_SECRET` thì mọi người bị đăng xuất. Đổi `TWOFA_ENC_KEY` thì mọi 2FA phải cài lại.
 - **SerpApi chỉ có 250 lượt / tháng.** Hết lượt thì chỉ còn giá Vietnam Airlines.
