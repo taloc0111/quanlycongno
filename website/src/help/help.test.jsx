@@ -46,7 +46,7 @@ describe('help topics data', () => {
     const groups = new Set(HELP_GROUPS.map((g) => g.id));
     expect(ids.size).toBe(HELP_TOPICS.length); // id không trùng
     for (const t of HELP_TOPICS) {
-      expect(t.id, t.id).toMatch(/^[a-z-]+$/);
+      expect(t.id, t.id).toMatch(/^[a-z0-9-]+$/);
       expect(groups.has(t.group), `${t.id}.group`).toBe(true);
       expect(t.title?.trim(), `${t.id}.title`).toBeTruthy();
       expect(t.summary?.trim(), `${t.id}.summary`).toBeTruthy();

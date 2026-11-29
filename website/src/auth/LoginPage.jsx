@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { Lock, User, IdCard, Mail, Eye, EyeOff, Sparkles, CheckCircle2, ArrowLeft, LogIn, UserPlus, Send, ShieldCheck, BarChart3, Users } from 'lucide-react';
 import { useAuth } from './AuthContext';
+import { useFeedback } from '../ui/FeedbackContext';
 import { Button, Field, Input, ErrorBanner } from '../ui';
+import TwoFactorStep from './TwoFactorStep';
+import TwoFactorSetup from './TwoFactorSetup';
 
 const BENEFITS = [
   { icon: BarChart3, title: 'Theo dõi công nợ từng khách', text: 'Vé máy bay, vé tàu, hộ chiếu, tour — ai còn nợ bao nhiêu, hạn khi nào, nhìn là thấy.' },
@@ -98,8 +101,11 @@ function IconInput({ icon: Icon, className = '', ...rest }) {
 }
 
 export default function LoginPage() {
-  const { login, register, forgotPassword } = useAuth();
+  const { login, register, forgotPassword, completeSetup } = useAuth();
+  const { toast } = useFeedback();
   const [mode, setMode] = useState('login'); // login | signup | forgot
+  // Bước sau mật khẩu: { type: '2fa', challengeToken, username } | { type: 'setup', setupToken, username }
+  const [stage, setStage] = useState(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -127,7 +133,9 @@ export default function LoginPage() {
       } else if (isSignup) {
         await register({ username: username.trim(), password, fullName: fullName.trim(), email: email.trim() });
       } else {
-        await login(username.trim(), password);
+        const res = await login(username.trim(), password);
+        if (res?.status === '2fa') setStage({ type: '2fa', challengeToken: res.challengeToken, username: res.username });
+        else if (res?.status === 'setup') setStage({ type: 'setup', setupToken: res.setupToken, username: res.username });
       }
     } catch (err) {
       setError(err.message || 'Có lỗi xảy ra');
@@ -137,6 +145,58 @@ export default function LoginPage() {
   };
 
   const switchMode = (m) => { setMode(m); setError(''); setInfo(''); setPassword(''); setConfirm(''); };
+
+  // Quay về bước mật khẩu (bấm Quay lại, hoặc phiên xác thực hết hạn).
+  const backToPassword = (expiredMessage) => {
+    setStage(null);
+    setPassword('');
+    setError('');
+    if (expiredMessage) toast.warning(expiredMessage);
+  };
+
+  const finishSetup = (result) => {
+    try {
+      completeSetup(result);
+      toast.success('Đã bật xác thực 2 lớp');
+    } catch (err) {
+      backToPassword(err.message);
+    }
+  };
+
+  if (stage?.type === '2fa') {
+    return (
+      <AuthShell footer="Mất điện thoại? Dùng mã dự phòng, hoặc nhờ cấp trên / quản trị viên tắt 2FA giúp.">
+        <TwoFactorStep
+          challengeToken={stage.challengeToken}
+          username={stage.username}
+          onBack={() => backToPassword()}
+          onExpired={(msg) => backToPassword(msg || 'Phiên xác thực đã hết hạn, vui lòng đăng nhập lại')}
+        />
+      </AuthShell>
+    );
+  }
+
+  if (stage?.type === 'setup') {
+    return (
+      <AuthShell>
+        <div className="mb-5">
+          <h1 className="text-xl font-bold tracking-tight text-ink">Bật xác thực 2 lớp</h1>
+          <p className="mt-2 flex items-start gap-2 rounded-xl border border-warning-100 bg-warning-50 px-3 py-2 text-sm text-warning-700">
+            <ShieldCheck size={17} className="mt-0.5 shrink-0" />
+            <span>Quản trị viên yêu cầu tài khoản của bạn bật xác thực 2 lớp. Làm 3 bước dưới đây (khoảng 2 phút) để vào ứng dụng.</span>
+          </p>
+        </div>
+        <TwoFactorSetup
+          setupToken={stage.setupToken}
+          account={stage.username}
+          doneLabel="Vào ứng dụng"
+          onDone={finishSetup}
+          onCancel={() => backToPassword()}
+          onExpired={(msg) => backToPassword(msg || 'Phiên cài đặt đã hết hạn, vui lòng đăng nhập lại')}
+        />
+      </AuthShell>
+    );
+  }
 
   const canSubmit = isForgot ? !!email : (!!username && !!password && (!isSignup || !!confirm));
   const confirmMismatch = isSignup && confirm && confirm !== password;

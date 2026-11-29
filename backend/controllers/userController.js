@@ -15,7 +15,7 @@ const getUsers = async (req, res) => {
     const ids = req.scope.userIds.filter((id) => id !== req.user.id);
     if (ids.length === 0) return res.json([]);
     const result = await pool.query(
-      `SELECT u.id, u.username, u.full_name, u.email, u.role, u.parent_id, u.created_at, u.trial_ends_at, u.features,
+      `SELECT u.id, u.username, u.full_name, u.email, u.role, u.parent_id, u.created_at, u.trial_ends_at, u.features, u.totp_enabled AS twofa_enabled, u.twofa_required,
               COALESCE(d.out, 0) + COALESCE(p.out, 0) + COALESCE(tr.out, 0) + COALESCE(tu.out, 0) AS outstanding
        FROM users u
        LEFT JOIN (SELECT user_id, SUM(ticket_amount - paid) out FROM debts GROUP BY user_id) d ON d.user_id = u.id

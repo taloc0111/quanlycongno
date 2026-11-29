@@ -13,6 +13,7 @@ export const HELP_GROUPS = [
   { id: 'customers', label: 'Khách hàng' },
   { id: 'tools', label: 'Tiện ích' },
   { id: 'admin', label: 'Quản lý' },
+  { id: 'account', label: 'Tài khoản & bảo mật' },
   { id: 'faq', label: 'Hỏi đáp' },
 ];
 
@@ -664,10 +665,11 @@ export const HELP_TOPICS = [
           'Cấp 1 chỉ xem dữ liệu của cấp 2 (nhãn **Chỉ xem**), không sửa được.',
           'Cột **Canh vé** chỉ quản trị viên bật/tắt được. Bật thì đại lý thấy menu Canh vé và Check vé.',
           '**Gia hạn dùng thử** cộng dồn số ngày; đại lý cần đăng nhập lại để áp dụng.',
+          'Cột **2FA**: bật **Bắt buộc** để tài khoản đó phải cài app xác thực; cấp dưới mất điện thoại thì **Thao tác** → **Tắt 2FA giúp (mất điện thoại)**.',
         ],
       },
     ],
-    related: ['deposits', 'audit', 'fare-watch'],
+    related: ['deposits', 'audit', 'fare-watch', '2fa'],
     keywords: ['đại lý', 'cấp dưới', 'cấp 1', 'cấp 2', 'tạo tài khoản', 'đặt lại mật khẩu', 'gia hạn', 'dùng thử', 'nhân viên'],
   },
   {
@@ -692,6 +694,42 @@ export const HELP_TOPICS = [
     keywords: ['nhật ký', 'lịch sử', 'ai sửa', 'ai xoá', 'audit', 'đăng nhập'],
   },
 
+  // ------------------------------------------------------------------ Tài khoản & bảo mật
+  {
+    id: '2fa',
+    group: 'account',
+    title: 'Xác thực 2 lớp (2FA)',
+    summary: 'Ngoài mật khẩu, khi đăng nhập cần thêm mã 6 số từ app trên điện thoại. Kẻ gian biết mật khẩu cũng không vào được.',
+    page: 'profile',
+    body: [
+      { type: 'p', text: 'Cần một app xác thực trên điện thoại: **Google Authenticator** hoặc **Microsoft Authenticator** (miễn phí, Authy cũng dùng được). App tạo mã 6 số mới mỗi 30 giây, không cần mạng.' },
+      {
+        type: 'steps',
+        items: [
+          'Vào **Hồ sơ**, ở thẻ **Bảo mật · Xác thực 2 lớp** bật công tắc **Xác thực 2 lớp**.',
+          'Bước 1: cài app Google Authenticator hoặc Microsoft Authenticator trên điện thoại.',
+          'Bước 2: trong app bấm **+** → **Quét mã QR**, quét mã trên màn hình. Không quét được thì chọn nhập khoá và gõ khoá hiện dưới mã QR (bấm **Sao chép khoá**).',
+          'Bước 3: nhập mã 6 số app đang hiện rồi bấm **Bật xác thực 2 lớp**.',
+          'Lưu 10 **Mã dự phòng**: bấm **Sao chép tất cả**, **Tải file .txt** hoặc **In**, tích **Tôi đã lưu các mã dự phòng ở nơi an toàn** rồi bấm **Hoàn tất**.',
+          'Lần đăng nhập sau: nhập mật khẩu, rồi nhập mã 6 số trong app. Đủ 6 số là tự đăng nhập.',
+        ],
+      },
+      {
+        type: 'tips',
+        items: [
+          'Tích **Ghi nhớ thiết bị này 30 ngày** khi đăng nhập trên máy của mình: 30 ngày tới máy này chỉ cần mật khẩu. Không tích trên máy dùng chung.',
+          'Không có điện thoại bên cạnh: ở bước nhập mã bấm **Dùng mã dự phòng** và nhập 1 mã dạng XXXX-XXXX. Mỗi mã chỉ dùng được 1 lần.',
+          'Còn ít mã dự phòng (thẻ hiện **Còn N mã dự phòng**): bấm **Tạo mã dự phòng mới**, các mã cũ hết hiệu lực.',
+          'Tắt 2FA: tắt công tắc **Xác thực 2 lớp**, nhập mật khẩu và mã 6 số (hoặc mã dự phòng).',
+        ],
+      },
+      { type: 'p', text: '**Dành cho quản trị viên / đại lý cấp trên:** ở trang **Đại lý**, cột **2FA** cho biết ai **Đã bật** / **Chưa bật**. Bật công tắc **Bắt buộc** để tài khoản đó phải cài app xác thực ở lần đăng nhập kế tiếp (họ không tự tắt được, Hồ sơ hiện **Quản trị yêu cầu**). Không bật thì 2FA là tuỳ chọn.' },
+      { type: 'warn', text: 'Cấp dưới mất điện thoại và hết mã dự phòng: vào **Đại lý** → **Thao tác** (dấu ⋯) trên dòng của họ → **Tắt 2FA giúp (mất điện thoại)**. Nếu tài khoản đang **Bắt buộc**, lần đăng nhập sau họ phải cài lại từ đầu.' },
+    ],
+    related: ['agency', 'faq'],
+    keywords: ['2fa', 'xác thực 2 lớp', 'bảo mật', 'otp', 'mã 6 số', 'authenticator', 'google authenticator', 'microsoft authenticator', 'mã dự phòng', 'ghi nhớ thiết bị', 'bắt buộc 2fa', 'mất điện thoại', 'đổi điện thoại'],
+  },
+
   // ------------------------------------------------------------------ Hỏi đáp
   {
     id: 'faq',
@@ -710,8 +748,10 @@ export const HELP_TOPICS = [
       { type: 'p', text: '**Vì sao lợi nhuận không tính vé này?** Vé đang bật **Chưa đủ giá vốn**, cột Lợi nhuận hiện **Chưa tính**. Nhập đủ giá vốn rồi tắt công tắc đó.' },
       { type: 'p', text: '**Không thấy menu Canh vé?** Tính năng Canh vé chưa được bật cho tài khoản của bạn. Nhờ quản trị viên bật ở trang Đại lý.' },
       { type: 'p', text: '**Quên mật khẩu?** Ở trang đăng nhập bấm **Quên mật khẩu?**, nhập email đã đăng ký, bấm **Gửi link đặt lại**. Không có email thì nhờ đại lý cấp trên hoặc quản trị viên **Đặt lại mật khẩu**. Đổi mật khẩu khi đang đăng nhập: vào **Hồ sơ** → **Đổi mật khẩu**.' },
+      { type: 'p', text: '**Mất điện thoại / đổi điện thoại (2FA)?** Còn mã dự phòng: ở bước nhập mã bấm **Dùng mã dự phòng** để vào, rồi vào **Hồ sơ** tắt **Xác thực 2 lớp** và bật lại để quét mã QR bằng điện thoại mới (tài khoản hiện **Quản trị yêu cầu** thì không tự tắt được: nhờ cấp trên **Tắt 2FA giúp**, lần đăng nhập sau cài lại). Hết mã dự phòng: nhờ đại lý cấp trên hoặc quản trị viên **Tắt 2FA giúp (mất điện thoại)** ở trang Đại lý. Đổi máy mà máy cũ còn dùng được: tắt rồi bật lại 2FA trước khi bỏ máy cũ.' },
+      { type: 'p', text: '**Mã 6 số báo sai?** Kiểm tra giờ trên điện thoại đang để **tự động** (Cài đặt › Ngày giờ › Tự động): lệch giờ vài phút là mã sai. Gõ mã đang hiện, nếu mã sắp đổi thì chờ mã mới. Mỗi mã chỉ dùng 1 lần. Có nhiều tài khoản trong app thì chọn đúng dòng **Quản Lý Công Nợ** của tài khoản này.' },
     ],
-    related: ['payments', 'receipts', 'cancel', 'cost-pending', 'transfers'],
-    keywords: ['hỏi đáp', 'faq', 'ghi nhầm', 'chuyển nhầm', 'trả thừa', 'quên mật khẩu', 'mật khẩu', 'f1 hoàn', 'không thấy menu', 'lãi không tính'],
+    related: ['payments', 'receipts', 'cancel', 'cost-pending', 'transfers', '2fa'],
+    keywords: ['hỏi đáp', 'faq', 'ghi nhầm', 'chuyển nhầm', 'trả thừa', 'quên mật khẩu', 'mật khẩu', 'mất điện thoại', 'đổi điện thoại', 'mã sai', '2fa', 'f1 hoàn', 'không thấy menu', 'lãi không tính'],
   },
 ];

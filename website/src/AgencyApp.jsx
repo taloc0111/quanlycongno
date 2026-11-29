@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Plus, Network, Pencil, Trash2, CalendarClock, KeyRound, MoreHorizontal, Users, Landmark, Hourglass,
-  AlertTriangle, RefreshCw, CheckCircle2, PlaneTakeoff,
+  AlertTriangle, RefreshCw, CheckCircle2, PlaneTakeoff, ShieldCheck, ShieldOff,
 } from 'lucide-react';
 import { useAuth } from './auth/AuthContext';
 import { useFeedback } from './ui/FeedbackContext';
 import { useTableState } from './hooks/useTableState';
 import { api } from './services/client';
+import { twofaApi } from './auth/twofa';
 import { formatCurrency, formatDateTime, num } from './utils/format';
 import {
   Button, IconButton, Field, Input, Select, SearchInput, Switch, Modal, Dropdown, MenuItem, Badge,
@@ -36,6 +37,7 @@ const COLUMNS = [
   { key: 'outstanding', label: 'Còn nợ', align: 'right', sortable: true },
   { key: 'trial', label: 'Dùng thử', sortable: true },
   { key: 'fareWatch', label: 'Canh vé', required: true },
+  { key: 'twofa', label: '2FA', required: true },
 ];
 
 export default function AgencyApp() {
@@ -55,6 +57,7 @@ export default function AgencyApp() {
   const [pw, setPw] = useState({ a: '', b: '' });
   const [pwBusy, setPwBusy] = useState(false);
   const [toggling, setToggling] = useState({});  // { [id]: true } đang gọi API features
+  const [toggling2fa, setToggling2fa] = useState({}); // { [id]: true } đang gọi API bắt buộc 2FA
 
   const t = useTableState({ storageKey: 'agencies', columns: COLUMNS, pageSize: 50, defaultSort: { key: 'username', dir: 'asc' } });
   const roleFilter = t.filters.role || 'all';
@@ -178,6 +181,46 @@ export default function AgencyApp() {
     }
   };
 
+  // ---------- 2FA: bắt buộc (lạc quan, lỗi thì hoàn tác) + tắt giúp ----------
+  const canManageRow = (u) => canManage && String(u.id) !== String(user?.id);
+  const patchRow = (id, patch) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+
+  const toggleRequired2fa = async (u, required) => {
+    const prev = !!u.twofa_required;
+    const name = u.full_name || u.username;
+    setToggling2fa((m) => ({ ...m, [u.id]: true }));
+    patchRow(u.id, { twofa_required: required });
+    try {
+      const res = await twofaApi.setRequired(u.id, required);
+      if (res && 'twofa_required' in res) patchRow(u.id, { twofa_required: !!res.twofa_required, twofa_enabled: !!res.twofa_enabled });
+      toast.success(required ? `Đã bắt buộc 2FA cho ${name}` : `Đã bỏ bắt buộc 2FA của ${name}`);
+    } catch (err) {
+      patchRow(u.id, { twofa_required: prev });
+      toast.error(err.message);
+    } finally {
+      setToggling2fa((m) => { const n = { ...m }; delete n[u.id]; return n; });
+    }
+  };
+
+  const reset2fa = async (u) => {
+    const name = u.full_name || u.username;
+    const ok = await confirm({
+      title: 'Tắt 2FA giúp',
+      message: `Tắt xác thực 2 lớp của "${name}" (mất / đổi điện thoại)? Mã dự phòng và thiết bị đã ghi nhớ của họ hết hiệu lực.`
+        + (u.twofa_required
+          ? '\nTài khoản đang bị bắt buộc 2FA nên lần đăng nhập kế tiếp họ phải cài lại app xác thực.'
+          : '\nLần đăng nhập kế tiếp họ chỉ cần mật khẩu, có thể tự bật lại trong Hồ sơ.'),
+      confirmText: 'Tắt 2FA',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await twofaApi.reset(u.id);
+      patchRow(u.id, { twofa_enabled: false });
+      toast.success(`Đã tắt 2FA của ${name}`);
+    } catch (err) { toast.error(err.message); }
+  };
+
   // ---------- Cột ----------
   const trialBadge = (u) => { const i = trialInfo(u); return <Badge tone={i.tone} dot>{i.label}</Badge>; };
   const fareCell = (u) => (isAdmin ? (
@@ -185,11 +228,23 @@ export default function AgencyApp() {
   ) : (
     <Badge tone={u.features?.fareWatch ? 'success' : 'gray'} dot>{u.features?.fareWatch ? 'Bật' : 'Tắt'}</Badge>
   ));
+  // Trong bảng xếp dọc (badge trên, công tắc dưới) để cột hẹp, không làm bảng tràn ngang ở màn 1366px.
+  const twofaCell = (u, stacked = false) => (
+    <div className={stacked ? 'flex flex-col items-start gap-1' : 'flex flex-wrap items-center gap-2'}>
+      <Badge tone={u.twofa_enabled ? 'success' : 'gray'} dot>{u.twofa_enabled ? 'Đã bật' : 'Chưa bật'}</Badge>
+      {canManageRow(u) ? (
+        <Switch size="sm" label="Bắt buộc" checked={!!u.twofa_required} disabled={!!toggling2fa[u.id]} onChange={(v) => toggleRequired2fa(u, v)} />
+      ) : u.twofa_required ? (
+        <Badge tone="purple" icon={ShieldCheck}>Bắt buộc</Badge>
+      ) : null}
+    </div>
+  );
   const actions = (u) => (
     <Dropdown align="right" trigger={<IconButton icon={MoreHorizontal} title="Thao tác" />} width="w-52">
       <MenuItem icon={Pencil} onClick={() => openEdit(u)}>Sửa thông tin</MenuItem>
       <MenuItem icon={CalendarClock} onClick={() => { setTrialDays('30'); setTrialUser(u); }}>Gia hạn dùng thử</MenuItem>
       {canManage && <MenuItem icon={KeyRound} onClick={() => { setPw({ a: '', b: '' }); setPwUser(u); }}>Đặt lại mật khẩu</MenuItem>}
+      {canManageRow(u) && u.twofa_enabled && <MenuItem icon={ShieldOff} onClick={() => reset2fa(u)}>Tắt 2FA giúp (mất điện thoại)</MenuItem>}
       <div className="border-t border-surface-border my-1" />
       <MenuItem icon={Trash2} danger onClick={() => remove(u)}>Xoá tài khoản</MenuItem>
     </Dropdown>
@@ -213,6 +268,7 @@ export default function AgencyApp() {
         outstanding: (u) => <span className={`font-bold tabular ${num(u.outstanding) > 0 ? 'text-danger-600' : 'text-success-600'}`}>{formatCurrency(u.outstanding)}</span>,
         trial: (u) => trialBadge(u),
         fareWatch: (u) => fareCell(u),
+        twofa: (u) => twofaCell(u, true),
       }[c.key],
     })),
     { key: '__actions', label: '', align: 'right', width: 60, render: (u) => actions(u) },
@@ -232,6 +288,7 @@ export default function AgencyApp() {
         {trialBadge(u)}
         <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted">Canh vé {fareCell(u)}</span>
       </div>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">2FA {twofaCell(u)}</div>
     </div>
   );
 
@@ -267,6 +324,13 @@ export default function AgencyApp() {
           <IconButton icon={RefreshCw} title="Tải lại" onClick={() => load({ silent: true })} className={refreshing ? 'animate-spin' : ''} />
         </div>
       </div>
+
+      {canManage && (
+        <p className="mb-3 flex items-start gap-1.5 text-xs text-ink-faint">
+          <ShieldCheck size={13} className="mt-0.5 shrink-0" />
+          <span>Bắt buộc 2FA: tài khoản đó phải cài app xác thực ở lần đăng nhập kế tiếp. Không bật thì 2FA là tuỳ chọn.</span>
+        </p>
+      )}
 
       <ErrorBanner message={error} onRetry={load} />
 

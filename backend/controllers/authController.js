@@ -9,6 +9,8 @@ const { sendMail } = require('../config/email');
 const { resolveFeatures } = require('../utils/features');
 const { logAudit } = require('../utils/audit');
 const v = require('../utils/validate');
+const { loginPayload } = require('../utils/authTokens');
+const { loginGate } = require('./twofaController');
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -54,17 +56,12 @@ const login = async (req, res) => {
       });
     }
 
-    const token = signToken(user);
+    // Xác thực 2 lớp: đã bật → cần mã (trừ thiết bị đã ghi nhớ); bị bắt buộc mà chưa bật → phải cài trước.
+    const gate = loginGate(user, req.body.deviceToken);
+    if (gate) return res.json(gate);
+
     logAudit(null, { action: 'login', entity: 'user', entityId: user.id, summary: `Đăng nhập ${user.username}`, userId: user.id, username: user.username });
-    res.json({
-      token,
-      username: user.username,
-      userId: user.id,
-      fullName: user.full_name || null,
-      role: user.role || 'user',
-      trialEndsAt: user.trial_ends_at || null,
-      features: resolveFeatures(user),
-    });
+    res.json(loginPayload(user));
   } catch (error) {
     logger.error('Login error:', error.message);
     res.status(500).json({ error: 'Login failed' });
@@ -114,7 +111,8 @@ const register = async (req, res) => {
 const getProfile = async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, username, full_name, email, role, parent_id, trial_ends_at, created_at, features FROM users WHERE id = $1',
+      `SELECT id, username, full_name, email, role, parent_id, trial_ends_at, created_at, features,
+              totp_enabled AS twofa_enabled, twofa_required FROM users WHERE id = $1`,
       [req.user.id]
     );
     if (result.rows.length === 0) {
