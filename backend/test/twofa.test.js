@@ -136,7 +136,7 @@ test('mã dự phòng: dùng 1 lần, báo số còn lại; ghi nhớ thiết b�
 test('tắt 2FA: cần mật khẩu + mã; xong thì thiết bị ghi nhớ hết hiệu lực', async () => {
   const secret = totp.decryptSecret((await h.pool.query('SELECT totp_secret_enc FROM users WHERE id = $1', [U.child.id])).rows[0].totp_secret_enc);
   await forgetLastStep(U.child.id);
-  const wrongPw = await h.api(U.child.token).post('/api/auth/2fa/disable', { password: 'sai-mat-khau', code: totp.totp(secret) });
+  const wrongPw = await h.api(U.child.token).post('/api/auth/2fa/disable', { password: `${U.child.password}x`, code: totp.totp(secret) });
   assert.equal(wrongPw.status, 401);
   const wrongCode = await h.api(U.child.token).post('/api/auth/2fa/disable', { password: U.child.password, code: '000001' });
   assert.equal(wrongCode.status, 401);
