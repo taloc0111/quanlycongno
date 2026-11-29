@@ -22,7 +22,7 @@ function signToken(user) {
       trialEndsAt: user.trial_ends_at ? new Date(user.trial_ends_at).getTime() : null,
     },
     env.jwtSecret,
-    { expiresIn: env.jwtExpire }
+    { expiresIn: env.jwtExpire, algorithm: 'HS256' }
   );
 }
 

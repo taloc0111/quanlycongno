@@ -1,9 +1,12 @@
 // services/client.js — fetch wrapper dùng chung cho toàn app.
 //
-// - Tự gắn Bearer token.
-// - 401 → phát sự kiện 'auth:logout' để AuthContext đăng xuất (token hết hạn/không hợp lệ).
+// - Tự gắn Bearer token; token đã hết hạn thì không gửi request mà kết thúc phiên luôn.
+// - 401 với mã phiên (TOKEN_EXPIRED/TOKEN_INVALID/…) → kết thúc phiên (services/session.js):
+//   đăng xuất, báo "Phiên đăng nhập đã hết hạn", giữ trang đang xem để đăng nhập lại là quay về.
 // - 403 kèm trialExpired/featureDisabled → phát sự kiện để UI phản ứng (chặn app, ẩn menu).
 // - Lỗi được ném ra dạng Error có `.status` và `.data` để trang hiển thị.
+import { endSession, isTokenExpired, scheduleExpiry, SESSION_ERROR_CODES } from './session';
+
 export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 export const storage = {
@@ -12,6 +15,7 @@ export const storage = {
   },
   set(key, value) {
     try { localStorage.setItem(key, value); } catch { /* private mode / bị chặn */ }
+    if (key === 'token') scheduleExpiry(); // token mới → hẹn giờ tự đăng xuất theo hạn của nó
   },
   remove(key) {
     try { localStorage.removeItem(key); } catch { /* ignore */ }
@@ -46,11 +50,21 @@ export class ApiError extends Error {
   }
 }
 
-async function handle(res) {
+// Backend cũ (trước bản sửa) trả 403 "Invalid or expired token" / 401 không có code khi token hỏng.
+const LEGACY_SESSION_ERRORS = /invalid or expired token|access token required|tài khoản không tồn tại/i;
+
+/** Lỗi này có nghĩa phiên đăng nhập không còn dùng được không. */
+function isSessionError(status, data, sentToken) {
+  if (!sentToken) return false; // request không kèm token (đăng nhập, bước 2FA…) → không phải lỗi phiên
+  if (status === 401 && data?.code) return SESSION_ERROR_CODES.has(data.code);
+  return (status === 401 || status === 403) && LEGACY_SESSION_ERRORS.test(data?.error || '');
+}
+
+async function handle(res, sentToken) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401) {
-      window.dispatchEvent(new CustomEvent('auth:logout', { detail: { reason: 'unauthorized' } }));
+    if (isSessionError(res.status, data, sentToken)) {
+      endSession(data?.code === 'TOKEN_EXPIRED' || /expired|hết hạn/i.test(data?.error || '') ? 'expired' : 'invalid');
     } else if (res.status === 403 && data?.trialExpired) {
       window.dispatchEvent(new CustomEvent('auth:trial-expired'));
     } else if (res.status === 403 && data?.featureDisabled) {
@@ -62,6 +76,11 @@ async function handle(res) {
 }
 
 async function request(method, path, body) {
+  const token = storage.get('token');
+  if (token && isTokenExpired(token)) {
+    endSession('expired');
+    throw new ApiError('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.', 401, { code: 'TOKEN_EXPIRED' });
+  }
   let res;
   try {
     res = await fetch(`${API_URL}${path}`, {
@@ -72,7 +91,7 @@ async function request(method, path, body) {
   } catch {
     throw new ApiError('Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.', 0, {});
   }
-  return handle(res);
+  return handle(res, !!token);
 }
 
 export const apiGet = (path) => request('GET', path);

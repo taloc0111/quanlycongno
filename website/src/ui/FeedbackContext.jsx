@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
 import Button from './Button';
 
@@ -24,6 +24,16 @@ export function FeedbackProvider({ children }) {
   const confirm = useCallback((opts) => new Promise((resolve) => {
     setDialog({ ...opts, resolve });
   }), []);
+
+  // Thông báo từ code ngoài React (vd services/session.js báo "Phiên đăng nhập đã hết hạn").
+  useEffect(() => {
+    const onToast = (e) => {
+      const { type = 'info', message } = e.detail || {};
+      if (message) push(type, message, type === 'warning' || type === 'error' ? 5000 : 3000);
+    };
+    window.addEventListener('app:toast', onToast);
+    return () => window.removeEventListener('app:toast', onToast);
+  }, [push]);
 
   const api = useMemo(() => ({
     toast: {
