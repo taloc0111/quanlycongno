@@ -9,15 +9,15 @@ App gồm 4 phần:
 
 Trình duyệt tải giao diện từ Vercel, sau đó **gọi thẳng** sang API trên Render. Vercel không đứng giữa các lần gọi API.
 
-> Cập nhật 29/11/2026, đọc từ `main` (`71f23d1`, đã có 2FA). Có thay đổi lớn về hạ tầng hay luồng gọi thì sửa file này cùng PR.
+> Cập nhật 29/11/2026, đọc từ code đã có 2FA (`71f23d1`). Có thay đổi lớn về hạ tầng hay luồng gọi thì sửa file này cùng PR.
 > Bản trực quan (có màu, xem được trên điện thoại): https://claude.ai/artifact/CAPp69iW1EyiHZAFx94HqB
 
 ## Địa chỉ
 
 | Phần | Địa chỉ | Ghi chú |
 |---|---|---|
-| Giao diện (Vercel) | https://qlcn.district2.studio | Push lên `main` chỉ tạo bản Preview, phải bấm **Promote to Production** |
-| API (Render) | https://quanlycongno.onrender.com/api | Tự deploy khi merge vào `main`. Kiểm tra: `/api/health` |
+| Giao diện (Vercel) | https://qlcn.district2.studio | Push lên `master` chỉ tạo bản Preview, phải bấm **Promote to Production** |
+| API (Render) | https://quanlycongno.onrender.com/api | Tự deploy khi merge vào **`master`**. Kiểm tra: `/api/health` |
 | Database (Neon) | PostgreSQL qua `DATABASE_URL` | 28 bảng. Schema tự áp khi backend khởi động |
 
 ## Sơ đồ tổng thể
@@ -58,7 +58,7 @@ flowchart LR
   API -- "email quên mật khẩu" --> M
   FW -- "email báo giá đạt" --> M
   GH -. "build website/ → Preview" .-> FE
-  GH -. "merge main → deploy backend/" .-> API
+  GH -. "merge master → deploy backend/" .-> API
 ```
 
 Làm ngay trên máy người dùng, không gọi server:
@@ -116,7 +116,7 @@ Render bản free ngủ sau 15 phút không có ai truy cập, và vòng canh d�
 ### Deploy một thay đổi
 
 1. Tạo branch, mở PR. GitGuardian quét secret, Vercel dựng bản Preview.
-2. Merge vào `main`.
+2. Merge vào **`master`**. Đây là nhánh mặc định và là nhánh Render deploy. Repo còn nhánh `main` cũ, **đừng mở PR vào `main`**.
 3. Render tự build `backend/`. Khi khởi động, server chạy `backend/schema/schema.sql`. File này chỉ dùng `CREATE … IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`, nên không xoá dữ liệu cũ.
 4. Vercel build `website/` nhưng chỉ ra Preview. Vào Vercel bấm **Promote to Production**.
 5. Kiểm tra `/api/health` và trang chủ.
