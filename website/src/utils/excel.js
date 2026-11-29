@@ -43,6 +43,43 @@ export function autoMapColumns(fields, headers) {
   return mapping;
 }
 
+/**
+ * Xuất một mảng-các-dòng (aoa, dòng đầu là header) ra file .xlsx.
+ * opts:
+ *   - sheetName: tên sheet
+ *   - colWidths: number[] độ rộng từng cột (ký tự)
+ *   - moneyCols: number[] index cột áp định dạng số có ngăn cách nghìn (#,##0)
+ */
+export async function exportToExcel(filename, aoa, opts = {}) {
+  const { sheetName = 'Sheet1', colWidths, moneyCols = [] } = opts;
+  return exportWorkbook(filename, [{ name: sheetName, aoa, colWidths, moneyCols }]);
+}
+
+/**
+ * Xuất file .xlsx nhiều sheet. Mỗi sheet: { name, aoa, colWidths?, moneyCols? }.
+ * moneyCols: index cột áp định dạng số ngăn cách nghìn (#,##0) — hiển thị theo
+ * locale Excel (máy tiếng Việt ra dấu chấm: 3.000.000) và vẫn tính/sum được.
+ */
+export async function exportWorkbook(filename, sheets) {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.utils.book_new();
+  for (const s of sheets) {
+    const ws = XLSX.utils.aoa_to_sheet(s.aoa);
+    if (s.colWidths) ws['!cols'] = s.colWidths.map((wch) => ({ wch }));
+    if (s.moneyCols?.length && ws['!ref']) {
+      const range = XLSX.utils.decode_range(ws['!ref']);
+      for (let r = range.s.r + 1; r <= range.e.r; r++) {
+        for (const c of s.moneyCols) {
+          const cell = ws[XLSX.utils.encode_cell({ r, c })];
+          if (cell && typeof cell.v === 'number') cell.z = '#,##0';
+        }
+      }
+    }
+    XLSX.utils.book_append_sheet(wb, ws, s.name);
+  }
+  XLSX.writeFile(wb, filename);
+}
+
 /** Tải file .xlsx template gồm dòng header + 1 dòng ví dụ. */
 export async function downloadTemplate(filename, fields, sampleRow = {}) {
   const XLSX = await import('xlsx');

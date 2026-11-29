@@ -8,10 +8,13 @@
   },
   "scripts": {
     "start": "node server.js",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\"",
     "dev": "nodemon server.js",
     "migrate": "node scripts/migrate.js",
     "seed": "node setup-admin.js",
-    "backfill": "node scripts/backfill-customers.js"
+    "backfill": "node scripts/backfill-customers.js",
+    "fare-watch": "node workers/fareWatcher.js",
+    "fare-watch:loop": "node workers/fareWatcher.js --loop"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -21,6 +24,7 @@
     "express-rate-limit": "^7.4.1",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^8.0.10",
     "pg": "^8.11.3"
   },
   "devDependencies": {
