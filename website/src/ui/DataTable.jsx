@@ -2,38 +2,73 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { EmptyState, TableSkeleton, Pagination } from './Primitives';
 
+const SAME = (a, b) => Object.keys(a).every((k) => a[k] === b[k]);
+
 /**
- * Theo dõi vùng cuộn ngang: đã cuộn khỏi mép trái chưa, còn cột bên phải không.
- * Dùng để hiện bóng ở cột ghim và vệt mờ ở mép phải (gợi ý "còn cột, cuộn ngang được").
+ * Theo dõi vùng cuộn ngang của bảng:
+ *  - left/right: đã cuộn khỏi mép trái chưa, còn cột bên phải không → bóng cột ghim + vệt mờ mép phải.
+ *  - floating: bảng tràn ngang NHƯNG đáy bảng (chỗ có thanh cuộn thật) đang nằm dưới mép màn hình
+ *    → hiện thanh cuộn ngang nổi dính đáy màn hình (kiểu Jira/GitHub/AG Grid).
+ *  - scrollWidth/clientWidth: bề rộng nội dung + vùng nhìn (đã trừ thanh cuộn dọc), để thanh nổi
+ *    cuộn được đúng quãng đường như thanh thật.
  */
 function useScrollEdges(ref, resetKey) {
-  const [edges, setEdges] = useState({ left: false, right: false });
+  const [edges, setEdges] = useState({ left: false, right: false, floating: false, scrollWidth: 0, clientWidth: 0 });
   const update = useCallback(() => {
     const el = ref.current;
     if (!el) return;
+    const overflowX = el.scrollWidth > el.clientWidth + 1;
     const left = el.scrollLeft > 1;
     const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-    setEdges((p) => (p.left === left && p.right === right ? p : { left, right }));
+    const r = el.getBoundingClientRect();
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    // Đáy bảng khuất dưới màn hình, và bảng đang thực sự hiện trên màn hình (không phải đã cuộn qua hết).
+    const floating = overflowX && r.bottom > vh + 1 && r.top < vh - 48;
+    const next = { left, right, floating, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+    setEdges((p) => (SAME(p, next) ? p : next));
   }, [ref]);
   useEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
     update();
     el.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
     let ro = null;
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(update);
       ro.observe(el);
       if (el.firstElementChild) ro.observe(el.firstElementChild);
-    } else {
-      window.addEventListener('resize', update);
     }
     return () => {
       el.removeEventListener('scroll', update);
-      if (ro) ro.disconnect(); else window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      if (ro) ro.disconnect();
     };
   }, [ref, update, resetKey]);
   return edges;
+}
+
+/**
+ * Hai vùng cuộn ngang chạy đồng bộ (bảng ↔ thanh cuộn nổi).
+ * Chỉ gán khi lệch nhau → không vòng lặp sự kiện scroll.
+ */
+function useSyncScrollLeft(aRef, bRef, active) {
+  useEffect(() => {
+    const a = aRef.current;
+    const b = bRef.current;
+    if (!active || !a || !b) return undefined;
+    b.scrollLeft = a.scrollLeft;
+    const fromA = () => { if (Math.abs(b.scrollLeft - a.scrollLeft) > 0.5) b.scrollLeft = a.scrollLeft; };
+    const fromB = () => { if (Math.abs(a.scrollLeft - b.scrollLeft) > 0.5) a.scrollLeft = b.scrollLeft; };
+    a.addEventListener('scroll', fromA, { passive: true });
+    b.addEventListener('scroll', fromB, { passive: true });
+    return () => {
+      a.removeEventListener('scroll', fromA);
+      b.removeEventListener('scroll', fromB);
+    };
+  }, [aRef, bRef, active]);
 }
 
 /**
@@ -93,14 +128,19 @@ export default function DataTable({
 
   const state = body();
   const scrollRef = useRef(null);
+  const floatRef = useRef(null);
   const edges = useScrollEdges(scrollRef, `${state ? 1 : 0}-${rows.length}-${columns.length}`);
+  const hasOverflowX = !state && edges.scrollWidth > 0 && (edges.left || edges.right);
+  useSyncScrollLeft(scrollRef, floatRef, hasOverflowX);
   // Cột ghim trái (vd Khách hàng) nằm SAU ô chọn khi bảng có checkbox → lệch 2.5rem, không đè lên nhau.
   const stickyLeft = selectable ? 'left-10' : 'left-0';
   // Nền đặc (không trong suốt) để cột khác cuộn bên dưới không lộ qua; đổi màu cùng nhịp với dòng khi rê chuột.
   const stickyBg = (selectedRow) => `transition-colors ${selectedRow ? 'bg-brand-50' : 'bg-surface group-hover:bg-surface-muted'}`;
 
   return (
-    <div className={`card overflow-hidden ${className}`}>
+    // overflow-clip (không phải overflow-hidden): vẫn cắt góc bo, nhưng không tạo vùng cuộn mới
+    // → thanh cuộn nổi `sticky bottom-0` bám được theo cửa sổ trình duyệt.
+    <div className={`card overflow-clip ${className}`}>
       {/* Dạng thẻ trên mobile */}
       {mobileCard && !state && (
         <div className="md:hidden divide-y divide-surface-border">
@@ -201,6 +241,22 @@ export default function DataTable({
         )}
         </div>
         {!state && edges.right && <div aria-hidden="true" className="dt-fade-right pointer-events-none absolute inset-y-0 right-0 w-10" />}
+        {/*
+          Thanh cuộn ngang nổi: luôn có mặt khi bảng tràn ngang (cao 0 trong bố cục nhờ -mt bằng chiều cao),
+          nằm đè đúng chỗ thanh cuộn thật; chỉ HIỆN khi thanh thật khuất dưới màn hình → dính đáy màn hình.
+          Chuột/bàn phím vẫn dùng vùng bảng (role=region) như cũ; thanh này chỉ để kéo bằng chuột.
+        */}
+        {hasOverflowX && (
+          <div
+            ref={floatRef}
+            aria-hidden="true"
+            data-testid="dt-hscroll"
+            style={{ width: edges.clientWidth || undefined }}
+            className={`dt-hbar sticky bottom-0 z-30 -mt-3 h-3 overflow-x-auto overflow-y-hidden ${edges.floating ? '' : 'invisible'}`}
+          >
+            <div style={{ width: edges.scrollWidth, height: 1 }} />
+          </div>
+        )}
       </div>
       {pagination && !state && <Pagination {...pagination} />}
     </div>

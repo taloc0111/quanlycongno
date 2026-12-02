@@ -117,6 +117,9 @@
 .dt-scroll[data-scrolled] .dt-sticky-edge { box-shadow: inset -1px 0 0 rgb(var(--c-surface-border)), 6px 0 8px -6px rgb(15 23 42 / 0.28); }
 .dt-fade-right { background: linear-gradient(to left, rgb(15 23 42 / 0.10), transparent); }
 .dt-foot { box-shadow: 0 -1px 0 rgb(var(--c-surface-border)); }
+/* Thanh cuộn ngang nổi dính đáy màn hình: nền đặc + viền trên để tách khỏi các dòng phía sau. */
+.dt-hbar { background: rgb(var(--c-surface)); box-shadow: 0 -1px 0 rgb(var(--c-surface-border)), 0 -6px 12px -8px rgb(15 23 42 / 0.25); }
+.dark .dt-hbar { box-shadow: 0 -1px 0 rgb(var(--c-surface-border)), 0 -6px 12px -8px rgb(0 0 0 / 0.7); }
 .dark .dt-scroll[data-scrolled] .dt-sticky-edge { box-shadow: inset -1px 0 0 rgb(var(--c-surface-border)), 6px 0 10px -6px rgb(0 0 0 / 0.75); }
 .dark .dt-fade-right { background: linear-gradient(to left, rgb(0 0 0 / 0.45), transparent); }
 
