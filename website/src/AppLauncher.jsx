@@ -6,7 +6,8 @@ import {
 import { useAuth } from './auth/AuthContext.jsx';
 import { useNavigation } from './hooks/useNavigation.jsx';
 import { apiGet } from './services/client';
-import { today, addDays, normalizeYmd } from './utils/format';
+import { today, addDays } from './utils/format';
+import { pendingCheckinsOn } from './utils/flightLegs';
 import LoginPage from './auth/LoginPage.jsx';
 import ResetPasswordPage from './auth/ResetPasswordPage.jsx';
 import TrialExpired from './components/TrialExpired.jsx';
@@ -64,7 +65,7 @@ export default function AppLauncher() {
   const { key: active, param, navigate } = useNavigation();
   const [tomorrowCount, setTomorrowCount] = useState(0);
 
-  // Đếm khách bay NGÀY MAI chưa check-in → badge trên menu "Sắp bay".
+  // Đếm chuyến bay NGÀY MAI chưa check-in (gồm chiều về của vé khứ hồi; bỏ vé đã huỷ) → badge trên menu "Sắp bay".
   // Chỉ tải 1 lần khi đăng nhập + mỗi 5 phút (không tải lại mỗi lần đổi tab).
   useEffect(() => {
     if (!isAuthenticated) return undefined;
@@ -74,7 +75,7 @@ export default function AppLauncher() {
       apiGet('/debts')
         .then((rows) => {
           if (cancelled) return;
-          setTomorrowCount(rows.filter((r) => normalizeYmd(r.flight_date) === tmrw && !r.checked_in).length);
+          setTomorrowCount(pendingCheckinsOn(rows, tmrw));
         })
         .catch(() => {});
     };

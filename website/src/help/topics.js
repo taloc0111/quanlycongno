@@ -60,7 +60,7 @@ export const HELP_TOPICS = [
       {
         type: 'steps',
         items: [
-          'Bấm **Thêm vé**. Nhập **Tên khách hàng** (chọn khách cũ hoặc gõ tên mới), **Mã vé**, **Hãng bay**, **Hành trình**, **Ngày bay**.',
+          'Bấm **Thêm vé**. Nhập **Tên khách hàng** (chọn khách cũ hoặc gõ tên mới), **Mã vé**, **Hãng bay**, **Hành trình**, **Ngày bay**. Vé **khứ hồi** thì nhập thêm **Ngày về** (vé một chiều để trống).',
           'Nhập **Tiền vé / giá bán** và khối **Giá vốn** (xem chủ đề Giá vốn nhiều khoản & Vé down).',
           'Khách đã chuyển tiền trước: nhập ô **Trả trước** và chọn **Vào tài khoản** là tài khoản nhận tiền. Bấm **Thêm mới**.',
           'Sửa vé: bấm nút **Sửa** trên dòng. Xoá: bấm **Xoá**. Xoá nhiều vé: tích ô đầu các dòng rồi bấm **Xoá đã chọn**.',
@@ -81,7 +81,7 @@ export const HELP_TOPICS = [
       },
     ],
     related: ['cost', 'payments', 'cancel', 'change', 'customers'],
-    keywords: ['thêm vé', 'vé máy bay', 'nhập vé', 'sửa vé', 'xoá vé', 'excel', 'import', 'lọc', 'cột', 'hành trình', 'công ty', 'trả trước', 'mã vé', 'cuộn ngang', 'kéo ngang', 'không thấy cột', 'thanh cuộn'],
+    keywords: ['thêm vé', 'vé máy bay', 'nhập vé', 'sửa vé', 'xoá vé', 'excel', 'import', 'lọc', 'cột', 'hành trình', 'công ty', 'trả trước', 'mã vé', 'khứ hồi', 'ngày về', 'cuộn ngang', 'kéo ngang', 'không thấy cột', 'thanh cuộn'],
   },
   {
     id: 'cost',
@@ -181,7 +181,7 @@ export const HELP_TOPICS = [
         type: 'steps',
         items: [
           'Trên dòng vé máy bay bấm **Thao tác khác** (dấu ⋯) → **Đổi vé**.',
-          'Nhập **Ngày đổi** và những gì thay đổi: **Ngày bay mới**, **Hành trình mới**, **Mã vé mới** (ô nào không đổi thì bỏ trống).',
+          'Nhập **Ngày đổi** và những gì thay đổi: **Ngày bay mới**, **Ngày về mới** (vé khứ hồi), **Hành trình mới**, **Mã vé mới** (ô nào không đổi thì bỏ trống).',
           '**Phí đổi thu khách** được cộng vào giá bán. **Phí đổi trả NCC** thêm 1 dòng giá vốn "Phí đổi vé"; chọn **NCC thu phí đổi**.',
           'Xem **Giá bán mới**, **Giá vốn mới**, **Lãi** rồi bấm **Lưu đổi vé**.',
         ],
@@ -196,7 +196,7 @@ export const HELP_TOPICS = [
       },
     ],
     related: ['debts', 'cost', 'payments'],
-    keywords: ['đổi vé', 'đổi ngày bay', 'đổi chặng', 'phí đổi', 'đổi hành trình', 'đổi giờ bay'],
+    keywords: ['đổi vé', 'đổi ngày bay', 'đổi ngày về', 'đổi chặng', 'phí đổi', 'đổi hành trình', 'đổi giờ bay'],
   },
   {
     id: 'other-services',
@@ -229,7 +229,7 @@ export const HELP_TOPICS = [
     id: 'upcoming',
     group: 'sell',
     title: 'Sắp bay & check-in',
-    summary: 'Danh sách khách sắp bay lấy từ Ngày bay trong Công nợ vé, để nhắc khách check-in đúng hạn.',
+    summary: 'Danh sách khách sắp bay lấy từ Ngày bay (và Ngày về của vé khứ hồi) trong Công nợ vé, để nhắc khách check-in đúng hạn cả 2 chiều.',
     page: 'upcoming',
     body: [
       {
@@ -239,18 +239,21 @@ export const HELP_TOPICS = [
           'Bật **Chỉ chưa check-in** để chỉ thấy khách cần nhắc.',
           'Bấm **Web check-in** để mở trang check-in của hãng.',
           'Check-in xong thì gạt công tắc **Đã check-in** của khách đó.',
+          'Vé **khứ hồi** hiện 2 dòng: **Chiều đi** vào ngày bay, **Chiều về** vào ngày về. Mỗi chiều có công tắc check-in riêng, check-in chiều đi xong vẫn được nhắc chiều về.',
         ],
       },
       {
         type: 'tips',
         items: [
-          'Số trên menu **Sắp bay** là số khách bay ngày mai chưa check-in.',
-          'Vé phải có **Ngày bay** thì mới hiện ở đây.',
+          'Số trên menu **Sắp bay** là số chuyến bay ngày mai chưa check-in, tính cả chiều về của vé khứ hồi.',
+          'Vé phải có **Ngày bay** (hoặc **Ngày về**) thì mới hiện ở đây. Vé đã huỷ không hiện.',
+          'Mã đặt chỗ khứ hồi: mở vé, nhập **Ngày về** là app tự nhắc check-in chiều về. App không tự tra ngày về từ hãng.',
+          'Chặng chiều về được đoán từ hành trình (SGN-HAN thì về là HAN-SGN). Hành trình ghi tự do thì hiện nguyên như đã nhập.',
         ],
       },
     ],
     related: ['debts'],
-    keywords: ['check-in', 'checkin', 'sắp bay', 'ngày bay', 'nhắc khách', 'bay ngày mai'],
+    keywords: ['check-in', 'checkin', 'sắp bay', 'ngày bay', 'nhắc khách', 'bay ngày mai', 'khứ hồi', 'ngày về', 'chiều về', 'round trip'],
   },
 
   // ------------------------------------------------------------------ Thu tiền khách

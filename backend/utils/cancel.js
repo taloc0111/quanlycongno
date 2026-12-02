@@ -284,6 +284,7 @@ async function changeDebt(req, res) {
   const supplierFee = round2(v.amount(b.supplierFee, { label: 'Phí đổi trả NCC' }) ?? 0);
   const supplierId = v.int(b.supplierId, { min: 1, label: 'Nhà cung cấp' });
   const newFlightDate = v.dateStr(b.newFlightDate, { label: 'Ngày bay mới' });
+  const newReturnDate = v.dateStr(b.newReturnDate, { label: 'Ngày về mới' }); // vé khứ hồi
   const newRoute = v.str(b.newRoute, { max: 50, label: 'Hành trình mới' });
   const newTicketCode = v.str(b.newTicketCode, { max: 50, label: 'Mã vé mới' });
   const note = v.str(b.note, { label: 'Ghi chú' });
@@ -303,6 +304,11 @@ async function changeDebt(req, res) {
     if (supplierId !== null && !(await assertOwns(client, 'suppliers', supplierId, req.user.id))) {
       throw new v.ValidationError('Nhà cung cấp không hợp lệ');
     }
+    const effFlight = newFlightDate || row.flight_date || null;
+    const effReturn = newReturnDate || row.return_date || null;
+    if (effFlight && effReturn && effReturn < effFlight) {
+      throw new v.ValidationError('Ngày về phải từ ngày bay (chiều đi) trở đi');
+    }
 
     if (supplierFee > 0) {
       await ensureBaseCostItem(client, req.user.id, 'debt', row);
@@ -319,6 +325,7 @@ async function changeDebt(req, res) {
     if (newTicketCode) parts.push(`mã ${row.ticket_code || '—'} → ${newTicketCode}`);
     if (newRoute) parts.push(`hành trình ${row.route || '—'} → ${newRoute}`);
     if (newFlightDate) parts.push(`ngày bay ${row.flight_date ? ddmmyyyy(row.flight_date) : '—'} → ${ddmmyyyy(newFlightDate)}`);
+    if (newReturnDate) parts.push(`ngày về ${row.return_date ? ddmmyyyy(row.return_date) : '—'} → ${ddmmyyyy(newReturnDate)}`);
     if (customerFee > 0) parts.push(`phí khách ${fmtVnd(customerFee)}`);
     if (supplierFee > 0) parts.push(`phí NCC ${fmtVnd(supplierFee)}`);
     if (note) parts.push(note);
@@ -330,16 +337,17 @@ async function changeDebt(req, res) {
               flight_date = COALESCE($3, flight_date),
               route = COALESCE($4, route),
               ticket_code = COALESCE($5, ticket_code),
-              notes = CASE WHEN COALESCE(notes, '') = '' THEN $6 ELSE notes || E'\\n' || $6 END
+              notes = CASE WHEN COALESCE(notes, '') = '' THEN $6 ELSE notes || E'\\n' || $6 END,
+              return_date = COALESCE($7, return_date)
         WHERE id = $1`,
-      [id, customerFee, newFlightDate, newRoute, newTicketCode, line]
+      [id, customerFee, newFlightDate, newRoute, newTicketCode, line, newReturnDate]
     );
     const out = await loadServiceRow(client, 'debt', id);
     await client.query('COMMIT');
     logAudit(req, {
       action: 'update', entity: 'debt', entityId: id,
       summary: `Đổi vé ${row.ticket_code || ''} của ${row.customer_name}: phí khách ${fmtVnd(customerFee)}, phí NCC ${fmtVnd(supplierFee)}`.replace(/\s+/g, ' '),
-      details: { action: 'change', changeDate, customerFee, supplierFee, supplierId, newFlightDate, newRoute, newTicketCode },
+      details: { action: 'change', changeDate, customerFee, supplierFee, supplierId, newFlightDate, newReturnDate, newRoute, newTicketCode },
     });
     res.json(out);
   } catch (error) {
