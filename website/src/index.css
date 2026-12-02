@@ -110,6 +110,16 @@
   }
 }
 
+/* Bảng dữ liệu (ui/DataTable.jsx): gợi ý cuộn ngang.
+   - Cột ghim trái (vd Khách hàng) có bóng ở mép phải khi đã cuộn → thấy rõ các cột khác đang chui bên dưới.
+   - Vệt mờ ở mép phải khi còn cột chưa hiện.
+   - Dòng tổng ghim đáy có đường kẻ trên. */
+.dt-scroll[data-scrolled] .dt-sticky-edge { box-shadow: inset -1px 0 0 rgb(var(--c-surface-border)), 6px 0 8px -6px rgb(15 23 42 / 0.28); }
+.dt-fade-right { background: linear-gradient(to left, rgb(15 23 42 / 0.10), transparent); }
+.dt-foot { box-shadow: 0 -1px 0 rgb(var(--c-surface-border)); }
+.dark .dt-scroll[data-scrolled] .dt-sticky-edge { box-shadow: inset -1px 0 0 rgb(var(--c-surface-border)), 6px 0 10px -6px rgb(0 0 0 / 0.75); }
+.dark .dt-fade-right { background: linear-gradient(to left, rgb(0 0 0 / 0.45), transparent); }
+
 /* ==========================================================================
    CHẾ ĐỘ TỐI — phủ các lớp màu viết cứng (bg-white, slate-*, chữ sắc 700…) để mọi trang,
    kể cả trang cũ, tự đổi màu mà không phải sửa từng file.
