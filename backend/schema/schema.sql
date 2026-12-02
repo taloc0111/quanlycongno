@@ -568,6 +568,10 @@ ALTER TABLE train_tickets ADD COLUMN IF NOT EXISTS cancel_note TEXT;
 ALTER TABLE tours         ADD COLUMN IF NOT EXISTS original_amount DECIMAL(15,2);
 ALTER TABLE tours         ADD COLUMN IF NOT EXISTS cancelled_at DATE;
 ALTER TABLE tours         ADD COLUMN IF NOT EXISTS cancel_note TEXT;
+-- Vé khứ hồi: ngày bay chiều về + check-in chiều về riêng (NULL = vé một chiều).
+-- Cùng 1 dòng vé (tiền/công nợ không tách), chỉ thêm thông tin chuyến về để trang Sắp bay nhắc check-in.
+ALTER TABLE debts         ADD COLUMN IF NOT EXISTS return_date DATE;
+ALTER TABLE debts         ADD COLUMN IF NOT EXISTS checked_in_return BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- ============================================================================
 -- INDEXES

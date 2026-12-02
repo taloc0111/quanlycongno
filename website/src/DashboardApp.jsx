@@ -11,6 +11,7 @@ import { useAuth } from './auth/AuthContext';
 import { useNavigation } from './hooks/useNavigation.jsx';
 import { api, qs } from './services/client';
 import { formatCurrency, formatCompact, formatDate, formatMonth, today, daysUntil, num } from './utils/format';
+import { returnRoute } from './utils/flightLegs';
 import { Button, Card, Badge, EmptyState, Skeleton, PageHeader, StatCard, ErrorBanner } from './ui';
 import AgencyFilter from './components/AgencyFilter';
 
@@ -197,8 +198,8 @@ export default function DashboardApp() {
                   emptyText="Không có khách nào"
                 >
                   {flightsTomorrow.map((f) => (
-                    <TodoRow key={`f${f.id}`} name={f.customer_name} phone={f.phone_number}
-                      meta={[f.route, f.airline, f.ticket_code].filter(Boolean).join(' · ')}
+                    <TodoRow key={`f${f.id}-${f.leg || 'outbound'}`} name={f.customer_name} phone={f.phone_number}
+                      meta={[f.leg === 'return' ? 'Chiều về' : '', f.leg === 'return' ? (returnRoute(f.route) || f.route) : f.route, f.airline, f.ticket_code].filter(Boolean).join(' · ')}
                       right={<Badge tone="brand">{formatDate(f.flight_date)}</Badge>} />
                   ))}
                 </TodoSection>

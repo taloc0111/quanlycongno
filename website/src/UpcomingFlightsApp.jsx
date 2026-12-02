@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { PlaneTakeoff, RefreshCw, ExternalLink, Phone, Ticket, CalendarDays, CheckCircle2 } from 'lucide-react';
+import { PlaneTakeoff, PlaneLanding, RefreshCw, ExternalLink, Phone, Ticket, CalendarDays, CheckCircle2 } from 'lucide-react';
 import { api } from './services/client';
 import { useFeedback } from './ui/FeedbackContext';
 import { detectAirline } from './utils/airlines';
-import { formatDate, today, addDays, daysUntil, ymdToDate, normalizeYmd } from './utils/format';
+import { formatDate, today, addDays, daysUntil, ymdToDate } from './utils/format';
+import { flightLegs, returnRoute, outboundRoute, checkinPayload } from './utils/flightLegs';
 import { Button, SearchInput, Switch, Badge, EmptyState, Skeleton, PageHeader, ErrorBanner, Segmented, Card } from './ui';
 
 const RANGES = [
@@ -58,38 +59,44 @@ export default function UpcomingFlightsApp() {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { api.get('/airlines').then(setAirlines).catch(() => {}); }, []);
 
-  // Gom theo ngày bay (tăng dần), mỗi nhóm đếm số khách chưa check-in.
+  // Gom theo ngày bay (tăng dần), mỗi nhóm đếm số chuyến chưa check-in.
+  // Vé khứ hồi = 2 chuyến: chiều đi (ngày bay) + chiều về (ngày về), check-in riêng từng chiều.
   const groups = useMemo(() => {
     const q = search.trim().toLowerCase();
     const map = new Map();
     for (const d of debts) {
-      const fd = normalizeYmd(d.flight_date);
-      if (!fd) continue;
-      const diff = daysUntil(fd);
-      if (diff === null || !inRange(diff, range)) continue;
-      if (onlyPending && d.checked_in) continue;
       if (q && ![d.customer_name, d.phone_number, d.route, d.airline, d.ticket_code].some((v) => String(v || '').toLowerCase().includes(q))) continue;
-      const g = map.get(fd) || { date: fd, diff, items: [], pending: 0 };
-      g.items.push(d);
-      if (!d.checked_in) g.pending += 1;
-      map.set(fd, g);
+      for (const l of flightLegs(d)) {
+        const diff = daysUntil(l.date);
+        if (diff === null || !inRange(diff, range)) continue;
+        if (onlyPending && l.checkedIn) continue;
+        const g = map.get(l.date) || { date: l.date, diff, items: [], pending: 0 };
+        g.items.push(l);
+        if (!l.checkedIn) g.pending += 1;
+        map.set(l.date, g);
+      }
     }
     const out = [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
-    out.forEach((g) => g.items.sort((a, b) => Number(a.checked_in) - Number(b.checked_in) || String(a.customer_name || '').localeCompare(String(b.customer_name || ''))));
+    out.forEach((g) => g.items.sort((a, b) => Number(a.checkedIn) - Number(b.checkedIn)
+      || String(a.debt.customer_name || '').localeCompare(String(b.debt.customer_name || ''))
+      || a.leg.localeCompare(b.leg)));
     return out;
   }, [debts, range, search, onlyPending]);
 
   const total = groups.reduce((s, g) => s + g.items.length, 0);
   const pendingTotal = groups.reduce((s, g) => s + g.pending, 0);
 
-  const toggleCheckin = async (d, next) => {
-    setDebts((prev) => prev.map((x) => (x.id === d.id ? { ...x, checked_in: next } : x)));
+  const toggleCheckin = async (l, next) => {
+    const d = l.debt;
+    const field = l.leg === 'return' ? 'checked_in_return' : 'checked_in';
+    setDebts((prev) => prev.map((x) => (x.id === d.id ? { ...x, [field]: next } : x)));
     try {
-      await api.put(`/debts/${d.id}/checkin`, { checkedIn: next });
+      await api.put(`/debts/${d.id}/checkin`, checkinPayload(l.leg, next));
       window.dispatchEvent(new CustomEvent('data:debts-changed'));
-      toast.success(next ? `Đã check-in cho ${d.customer_name}` : 'Đã bỏ đánh dấu check-in');
+      const which = l.roundTrip ? (l.leg === 'return' ? ' chiều về' : ' chiều đi') : '';
+      toast.success(next ? `Đã check-in${which} cho ${d.customer_name}` : `Đã bỏ đánh dấu check-in${which}`);
     } catch (err) {
-      setDebts((prev) => prev.map((x) => (x.id === d.id ? { ...x, checked_in: !next } : x)));
+      setDebts((prev) => prev.map((x) => (x.id === d.id ? { ...x, [field]: !next } : x)));
       toast.error(err.message);
     }
   };
@@ -159,7 +166,7 @@ export default function UpcomingFlightsApp() {
                 </span>
               </div>
               <div className="space-y-2">
-                {g.items.map((d) => <FlightRow key={d.id} flight={d} airline={detectAirline(d.airline, airlines)} onToggle={(next) => toggleCheckin(d, next)} />)}
+                {g.items.map((l) => <FlightRow key={l.key} leg={l} airline={detectAirline(l.debt.airline, airlines)} onToggle={(next) => toggleCheckin(l, next)} />)}
               </div>
             </section>
           ))}
@@ -169,24 +176,36 @@ export default function UpcomingFlightsApp() {
   );
 }
 
-function FlightRow({ flight: d, airline, onToggle }) {
+function FlightRow({ leg: l, airline, onToggle }) {
+  const d = l.debt;
+  const checked = l.checkedIn;
+  const isReturn = l.leg === 'return';
+  // Vé khứ hồi: hiện chặng của đúng chiều (đoán từ hành trình), không đoán được thì giữ nguyên hành trình.
+  const route = !l.roundTrip ? d.route : (isReturn ? returnRoute(d.route) || d.route : outboundRoute(d.route));
   return (
-    <Card padded={false} className={`p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3 transition ${d.checked_in ? 'bg-success-50/40 border-success-100' : ''}`}>
+    <Card padded={false} className={`p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3 transition ${checked ? 'bg-success-50/40 border-success-100' : ''}`}>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <p className={`font-semibold truncate ${d.checked_in ? 'text-ink-muted line-through decoration-success-500/60' : 'text-ink'}`}>{d.customer_name || '—'}</p>
+          <p className={`font-semibold truncate ${checked ? 'text-ink-muted line-through decoration-success-500/60' : 'text-ink'}`}>{d.customer_name || '—'}</p>
           {d.phone_number && (
             <a href={`tel:${d.phone_number}`} className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-brand-600">
               <Phone size={11} />{d.phone_number}
             </a>
           )}
-          {d.checked_in && <Badge tone="success" icon={CheckCircle2}>Đã check-in</Badge>}
+          {l.roundTrip && (
+            <Badge tone={isReturn ? 'warning' : 'brand'} icon={isReturn ? PlaneLanding : PlaneTakeoff}>{isReturn ? 'Chiều về' : 'Chiều đi'}</Badge>
+          )}
+          {checked && <Badge tone="success" icon={CheckCircle2}>Đã check-in</Badge>}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft">
-          <span className="font-medium">{d.route || 'Chưa có chặng'}</span>
+          <span className="font-medium">{route || 'Chưa có chặng'}</span>
           {(airline?.name || d.airline) && <Badge tone="outline">{airline?.name || d.airline}</Badge>}
           {d.ticket_code && <span className="inline-flex items-center gap-1 font-mono text-xs text-ink-muted"><Ticket size={12} />{d.ticket_code}</span>}
-          <span className="text-xs text-ink-faint">bay {formatDate(d.flight_date)}</span>
+          <span className="text-xs text-ink-faint">
+            {l.roundTrip
+              ? (isReturn ? `về ${formatDate(d.return_date)} · đi ${formatDate(d.flight_date) || '—'}` : `đi ${formatDate(d.flight_date)} · về ${formatDate(d.return_date)}`)
+              : `bay ${formatDate(d.flight_date)}`}
+          </span>
         </div>
       </div>
       <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
@@ -195,7 +214,7 @@ function FlightRow({ flight: d, airline, onToggle }) {
             <ExternalLink size={14} /> Web check-in
           </a>
         )}
-        <Switch checked={!!d.checked_in} onChange={onToggle} label="Đã check-in" />
+        <Switch checked={!!checked} onChange={onToggle} label={l.roundTrip ? (isReturn ? 'Đã check-in chiều về' : 'Đã check-in chiều đi') : 'Đã check-in'} />
       </div>
     </Card>
   );

@@ -28,6 +28,7 @@ export default function ChangeTicketModal({ open, onClose, onDone, row, cfg }) {
     setForm({
       changeDate: today(),
       newFlightDate: row.flight_date ? String(row.flight_date).slice(0, 10) : '',
+      newReturnDate: row.return_date ? String(row.return_date).slice(0, 10) : '',
       newRoute: row.route || '',
       newTicketCode: row.ticket_code || '',
       customerFee: '',
@@ -69,12 +70,18 @@ export default function ChangeTicketModal({ open, onClose, onDone, row, cfg }) {
 
   const submit = async () => {
     if (customerFee < 0 || supplierFee < 0) { toast.error('Số tiền không được âm'); return; }
+    if (form.newReturnDate && form.newFlightDate && form.newReturnDate < form.newFlightDate) {
+      toast.error('Ngày về phải từ ngày bay (chiều đi) trở đi'); return;
+    }
+    const oldReturn = row.return_date ? String(row.return_date).slice(0, 10) : '';
     const body = {
       changeDate: form.changeDate || today(),
       customerFee,
       supplierFee,
       supplierId: supplierFee > 0 && form.supplierId ? Number(form.supplierId) : null,
       newFlightDate: form.newFlightDate || null,
+      // Chỉ gửi khi đổi thật (khỏi ghi chú "ngày về X → X"); vé một chiều cũng thêm được ngày về ở đây.
+      ...(form.newReturnDate && form.newReturnDate !== oldReturn ? { newReturnDate: form.newReturnDate } : {}),
       newRoute: form.newRoute.trim().toUpperCase() || null,
       newTicketCode: form.newTicketCode.trim() || null,
       note: form.note.trim(),
@@ -112,6 +119,9 @@ export default function ChangeTicketModal({ open, onClose, onDone, row, cfg }) {
         </Field>
         <Field label="Ngày bay mới" htmlFor="ch-flight">
           <DateField id="ch-flight" value={form.newFlightDate} onChange={(v) => set('newFlightDate', v)} />
+        </Field>
+        <Field label="Ngày về mới (khứ hồi)" htmlFor="ch-return" hint={row.return_date ? undefined : 'Vé một chiều: để trống'}>
+          <DateField id="ch-return" value={form.newReturnDate} onChange={(v) => set('newReturnDate', v)} />
         </Field>
         <Field label="Hành trình mới" htmlFor="ch-route">
           <Input id="ch-route" value={form.newRoute} onChange={(e) => set('newRoute', e.target.value.toUpperCase())} placeholder="VD: HAN-SGN" />

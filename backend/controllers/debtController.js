@@ -12,15 +12,27 @@ const { assertNoRefunds } = require('../utils/services');
 const PAYMENT_TARGETS = ['self', 'agency'];
 const TICKET_KINDS = ['normal', 'down']; // down = vé đạo / vé xuất giảm
 
+const LEGS = ['outbound', 'return']; // chiều đi | chiều về (vé khứ hồi)
+
+/** Ngày về (nếu có) phải từ ngày đi trở đi. Chuỗi 'YYYY-MM-DD' so sánh được trực tiếp. */
+function assertReturnAfterFlight(flightDate, returnDate) {
+  if (flightDate && returnDate && returnDate < flightDate) {
+    throw new v.ValidationError('Ngày về phải từ ngày bay (chiều đi) trở đi');
+  }
+}
+
 // Kiểm tra + chuẩn hoá body tạo/sửa vé. Ném ValidationError (→ 400) khi sai.
 function parseDebtBody(body) {
-  return {
+  const d = {
     customerName: v.str(body.customerName, { max: 255, required: true, label: 'Tên khách hàng' }),
     phoneNumber: v.str(body.phoneNumber, { max: 20, label: 'Số điện thoại' }),
     ticketCode: v.str(body.ticketCode, { max: 50, label: 'Mã vé' }),
     airline: v.str(body.airline, { max: 50, label: 'Hãng bay' }),
     route: v.str(body.route, { max: 50, label: 'Hành trình' }),
     flightDate: v.dateStr(body.flightDate, { label: 'Ngày bay' }),
+    // Vé khứ hồi: ngày bay chiều về. Sửa vé mà KHÔNG gửi khoá returnDate → giữ nguyên (client cũ).
+    returnDate: v.dateStr(body.returnDate, { label: 'Ngày về' }),
+    returnDateSent: Object.prototype.hasOwnProperty.call(body || {}, 'returnDate'),
     issueDate: v.dateStr(body.issueDate, { label: 'Ngày xuất vé' }),
     dueDate: v.dateStr(body.dueDate, { label: 'Hạn thanh toán' }),
     ticketSource: v.str(body.ticketSource, { max: 100, label: 'Nguồn xuất vé' }),
@@ -34,6 +46,8 @@ function parseDebtBody(body) {
     ticketKind: v.oneOf(body.ticketKind, TICKET_KINDS, { label: 'Loại vé' }),
     ...ci.parseMoneyFields(body),
   };
+  assertReturnAfterFlight(d.flightDate, d.returnDate);
+  return d;
 }
 
 // Get all debts for user
@@ -80,14 +94,14 @@ const createDebt = async (req, res) => {
       `INSERT INTO debts (
         user_id, customer_id, customer_name, phone_number, ticket_code, airline, route,
         flight_date, issue_date, due_date, ticket_source, ticket_amount, cost_amount, paid, notes, company_id,
-        ticket_kind, cost_pending
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+        ticket_kind, cost_pending, return_date
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
       RETURNING *`,
       [
         req.user.id, customerId, d.customerName, d.phoneNumber || '', d.ticketCode || '', d.airline || '', d.route || '',
         d.flightDate, issueDate, d.dueDate,
         d.ticketSource, d.ticketAmount, d.costAmount, d.paid, d.notes || '',
-        d.companyId, d.ticketKind || 'normal', d.costPending === true,
+        d.companyId, d.ticketKind || 'normal', d.costPending === true, d.returnDate,
       ]
     );
     // Tạo payment record nếu có số tiền đã trả (để track payment_target + tài khoản nhận).
@@ -135,18 +149,29 @@ const updateDebt = async (req, res) => {
     // cost_amount: không gửi khoá costAmount → giữ nguyên (không vô tình về 0);
     // ticket_kind / cost_pending: không gửi → giữ nguyên. Có dòng giá vốn thì
     // applyCostItems ghi đè cost_amount = tổng các dòng.
+    // Không gửi returnDate → giữ ngày về đang có; khi đó vẫn kiểm ngày về cũ không trước ngày đi mới.
+    if (!d.returnDateSent && d.flightDate) {
+      const cur = await client.query(
+        "SELECT to_char(return_date, 'YYYY-MM-DD') AS rd FROM debts WHERE id = $1 AND user_id = $2",
+        [id, req.user.id]
+      );
+      assertReturnAfterFlight(d.flightDate, cur.rows[0]?.rd || null);
+    }
+    // Ngày về: $19 = có gửi khoá returnDate. Xoá ngày về (thành vé một chiều) → bỏ luôn dấu check-in chiều về.
     const result = await client.query(
       `UPDATE debts SET
         customer_id = $2, customer_name = $3, phone_number = $4, ticket_code = $5,
         airline = $6, route = $7, flight_date = $8, issue_date = $9, due_date = $10,
         ticket_source = $11, ticket_amount = $12, cost_amount = COALESCE($13, cost_amount), notes = $14, company_id = $15,
-        ticket_kind = COALESCE($17, ticket_kind), cost_pending = COALESCE($18, cost_pending)
+        ticket_kind = COALESCE($17, ticket_kind), cost_pending = COALESCE($18, cost_pending),
+        return_date = CASE WHEN $19::boolean THEN $20::date ELSE return_date END,
+        checked_in_return = CASE WHEN $19::boolean AND $20::date IS NULL THEN FALSE ELSE checked_in_return END
       WHERE id = $1 AND user_id = $16
       RETURNING id`,
       [
         id, customerId, d.customerName, d.phoneNumber, d.ticketCode, d.airline || '', d.route, d.flightDate,
         d.issueDate, d.dueDate, d.ticketSource, d.ticketAmount, d.costAmountSent ? d.costAmount : null, d.notes, d.companyId, req.user.id,
-        d.ticketKind, d.costPending,
+        d.ticketKind, d.costPending, d.returnDateSent, d.returnDate,
       ]
     );
     if (result.rows.length === 0) {
@@ -193,18 +218,32 @@ const deleteDebt = async (req, res) => {
   }
 };
 
-// Đánh dấu đã/chưa check-in online cho khách.
+// Đánh dấu đã/chưa check-in online cho khách. body.leg = 'return' → chiều về của vé khứ hồi
+// (mặc định 'outbound' = chiều đi, tương thích client cũ).
 const setCheckin = async (req, res) => {
   const id = v.idParam(req.params.id);
   try {
-    const { checkedIn } = req.body;
-    const result = await pool.query(
-      'UPDATE debts SET checked_in = $1 WHERE id = $2 AND user_id = $3 RETURNING *',
-      [!!checkedIn, id, req.user.id]
-    );
-    if (result.rows.length === 0) return res.status(404).json({ error: 'Debt not found' });
+    const { checkedIn } = req.body || {};
+    const leg = v.oneOf(req.body?.leg, LEGS, { label: 'Chiều bay', fallback: 'outbound' });
+    const result = leg === 'return'
+      ? await pool.query(
+        'UPDATE debts SET checked_in_return = $1 WHERE id = $2 AND user_id = $3 AND return_date IS NOT NULL RETURNING *',
+        [!!checkedIn, id, req.user.id]
+      )
+      : await pool.query(
+        'UPDATE debts SET checked_in = $1 WHERE id = $2 AND user_id = $3 RETURNING *',
+        [!!checkedIn, id, req.user.id]
+      );
+    if (result.rows.length === 0) {
+      if (leg === 'return') {
+        const exists = await pool.query('SELECT 1 FROM debts WHERE id = $1 AND user_id = $2', [id, req.user.id]);
+        if (exists.rows.length) return res.status(400).json({ error: 'Vé này không có chiều về (chưa nhập ngày về)' });
+      }
+      return res.status(404).json({ error: 'Debt not found' });
+    }
     res.json(result.rows[0]);
   } catch (error) {
+    if (error instanceof v.ValidationError) return res.status(400).json({ error: error.message });
     logger.error('Set checkin error:', error.message);
     res.status(500).json({ error: 'Failed to update check-in' });
   }
@@ -264,8 +303,13 @@ const importDebts = async (req, res) => {
       }
       const issueDate = parseDate(row.issueDate);
       const flightDate = parseDate(row.flightDate);
-      if (issueDate === undefined || flightDate === undefined) {
+      const returnDate = parseDate(row.returnDate);
+      if (issueDate === undefined || flightDate === undefined || returnDate === undefined) {
         errors.push({ row: line, message: 'Ngày sai định dạng (dùng dd/mm/yyyy)' });
+        return;
+      }
+      if (flightDate && returnDate && returnDate < flightDate) {
+        errors.push({ row: line, message: 'Ngày về trước ngày bay' });
         return;
       }
       valid.push({
@@ -275,6 +319,7 @@ const importDebts = async (req, res) => {
         airline: (row.airline || '').toString().trim().slice(0, 50),
         route: (row.route || '').toString().trim().slice(0, 50),
         flightDate,
+        returnDate,
         issueDate,
         ticketAmount: amount,
         paid,
@@ -300,11 +345,11 @@ const importDebts = async (req, res) => {
         const ins = await client.query(
           `INSERT INTO debts (
             user_id, customer_id, customer_name, phone_number, ticket_code, airline, route,
-            flight_date, issue_date, ticket_amount, paid, notes
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+            flight_date, issue_date, ticket_amount, paid, notes, return_date
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
           [
             req.user.id, customerId, d.customerName, d.phoneNumber, d.ticketCode, d.airline, d.route,
-            d.flightDate, issueDate, d.ticketAmount, d.paid, d.notes,
+            d.flightDate, issueDate, d.ticketAmount, d.paid, d.notes, d.returnDate,
           ]
         );
         // Khoản đã trả trong file → 1 dòng payments để sổ thanh toán khớp cột paid.
