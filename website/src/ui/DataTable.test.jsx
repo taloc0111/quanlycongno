@@ -54,6 +54,42 @@ describe('DataTable — cuộn ngang', () => {
     expect(region.getAttribute('data-scrolled')).toBe('true');
   });
 
+  it('thanh cuộn ngang nổi: hiện ở đáy màn hình khi đáy bảng khuất, ẩn khi thanh thật đã thấy; kéo nó là bảng cuộn theo', () => {
+    render(<DataTable columns={columns} rows={rows} />);
+    const region = screen.getByRole('region', { name: /cuộn ngang/i });
+    fakeSize(region, { scrollWidth: 1600, clientWidth: 1000 });
+    const vh = window.innerHeight;
+
+    // Đáy bảng nằm dưới mép màn hình (vừa mở trang, bảng bắt đầu ở giữa) → thanh nổi hiện.
+    region.getBoundingClientRect = () => ({ top: 300, bottom: vh + 400, left: 0, right: 1000, width: 1000, height: vh + 100 });
+    fireEvent.scroll(window);
+    const bar = screen.getByTestId('dt-hscroll');
+    expect(bar.className).toMatch(/sticky bottom-0/);
+    expect(bar.className).not.toMatch(/invisible/);
+    expect(bar.firstElementChild.style.width).toBe('1600px');
+
+    // Kéo thanh nổi → bảng cuộn ngang theo; cuộn bảng → thanh nổi theo.
+    bar.scrollLeft = 250;
+    fireEvent.scroll(bar);
+    expect(region.scrollLeft).toBe(250);
+    region.scrollLeft = 400;
+    fireEvent.scroll(region);
+    expect(bar.scrollLeft).toBe(400);
+
+    // Kéo trang tới đáy bảng → thanh thật đã thấy → thanh nổi ẩn.
+    region.getBoundingClientRect = () => ({ top: -200, bottom: vh - 50, left: 0, right: 1000, width: 1000, height: vh + 150 });
+    fireEvent.scroll(window);
+    expect(screen.getByTestId('dt-hscroll').className).toMatch(/invisible/);
+  });
+
+  it('bảng không tràn ngang: không có thanh nổi', () => {
+    render(<DataTable columns={columns} rows={rows} />);
+    const region = screen.getByRole('region', { name: /cuộn ngang/i });
+    fakeSize(region, { scrollWidth: 900, clientWidth: 1000 });
+    fireEvent.scroll(region);
+    expect(screen.queryByTestId('dt-hscroll')).toBeNull();
+  });
+
   it('đang tải / rỗng: không có vùng cuộn', () => {
     render(<DataTable columns={columns} rows={[]} emptyTitle="Chưa có vé" />);
     expect(screen.queryByRole('region')).toBeNull();
