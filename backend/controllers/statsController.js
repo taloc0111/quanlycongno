@@ -186,10 +186,16 @@ const getStats = async (req, res) => {
     // Việc cần làm hôm nay.
     const [flightsTomorrow, dueSoon, overdueList, fareHits, costPendingList, supplierDue] = await Promise.all([
       // Khách bay ngày mai (kể cả đã check-in — FE tự phân biệt bằng checked_in).
+      // Vé khứ hồi: chiều về bay ngày mai cũng là 1 dòng (leg='return', flight_date = ngày về,
+      // checked_in = check-in chiều về) → nhắc check-in cả chiều về.
       pool.query(
-        `SELECT id, customer_name, phone_number, flight_date, route, airline, ticket_code, checked_in
-           FROM debts WHERE user_id=ANY($1) AND status <> 'cancelled' AND flight_date = $2::date
-          ORDER BY checked_in ASC, customer_name`,
+        `SELECT * FROM (
+           SELECT id, customer_name, phone_number, flight_date, route, airline, ticket_code, checked_in, 'outbound' AS leg
+             FROM debts WHERE user_id=ANY($1) AND status <> 'cancelled' AND flight_date = $2::date
+           UNION ALL
+           SELECT id, customer_name, phone_number, return_date, route, airline, ticket_code, checked_in_return, 'return'
+             FROM debts WHERE user_id=ANY($1) AND status <> 'cancelled' AND return_date = $2::date
+         ) f ORDER BY checked_in ASC, customer_name, leg`,
         [ids, tomorrow]
       ),
       // Sắp đến hạn trong 7 ngày tới (từ hôm nay).

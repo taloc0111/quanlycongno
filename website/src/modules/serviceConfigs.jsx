@@ -1,11 +1,12 @@
 // Cấu hình 4 module nghiệp vụ dùng chung ServicePage. Thêm loại dịch vụ mới = thêm 1 config.
-import { Plane, Train, BookOpen, Palmtree, Building2, Route, CheckCircle2, Circle } from 'lucide-react';
+import { Plane, Train, BookOpen, Palmtree, Building2, Route } from 'lucide-react';
 import { api } from '../services/client';
 import { formatCurrency, formatDate, num } from '../utils/format';
 import { Badge, Button } from '../ui';
 import { DateCell, PayBadge, CostBadges, CancelledBadge, AmountCell } from './ServicePage';
 import { isCostPending, rowProfit, costUnpaid, costItemsFromApi, costItemsToPayload, isCancelled } from './payState';
 import { RouteManagerModal, CompanyManagerModal } from './DebtExtras';
+import CheckinToggle from './CheckinToggle';
 
 const DEFAULT_ROUTES = ['HAN-SGN', 'SGN-HAN', 'HAN-DAD', 'DAD-HAN', 'SGN-DAD', 'DAD-SGN', 'HAN-PQC', 'SGN-PQC', 'HAN-CXR', 'SGN-CXR', 'HAN-DLI', 'SGN-DLI', 'HAN-HPH', 'SGN-HPH'];
 const AIRLINES = ['Vietnam Airlines', 'Vietjet Air', 'Bamboo Airways', 'Vietravel Airlines', 'Pacific Airlines', 'Sun PhuQuoc Airways'];
@@ -140,22 +141,23 @@ export const debtsConfig = {
   amountKey: 'ticket_amount', costKey: 'cost_amount', paidKey: 'paid', dateKey: 'issue_date', dueKey: 'due_date', sourceKey: 'ticket_source',
   searchPlaceholder: 'Tìm khách, SĐT, mã vé, hành trình, công ty…',
   searchText: (r, ctx) => [r.customer_name, r.phone_number, r.ticket_code, r.route, r.airline, ctx.companyById(r.company_id)?.name].filter(Boolean).join(' '),
-  mobileSubtitle: (r) => [r.ticket_code, r.route, r.flight_date ? `bay ${formatDate(r.flight_date)}` : ''].filter(Boolean).join(' · '),
+  mobileSubtitle: (r) => [r.ticket_code, r.route, r.flight_date ? `bay ${formatDate(r.flight_date)}` : '', r.return_date ? `về ${formatDate(r.return_date)}` : ''].filter(Boolean).join(' · '),
   loadLists: async () => ({ routes: await api.get('/routes').catch(() => []) }),
-  emptyForm: { customerName: '', phoneNumber: '', ticketCode: '', airline: '', route: '', flightDate: '', issueDate: '', dueDate: '', ticketSource: '', ticketAmount: '', costAmount: '', paid: '', notes: '', companyId: '', paymentTarget: 'self', ...COST_EMPTY },
+  emptyForm: { customerName: '', phoneNumber: '', ticketCode: '', airline: '', route: '', flightDate: '', returnDate: '', issueDate: '', dueDate: '', ticketSource: '', ticketAmount: '', costAmount: '', paid: '', notes: '', companyId: '', paymentTarget: 'self', ...COST_EMPTY },
   toForm: (d) => ({
     customerName: d.customer_name || '', phoneNumber: d.phone_number || '', ticketCode: d.ticket_code || '', airline: d.airline || '',
-    route: d.route || '', flightDate: d.flight_date || '', issueDate: d.issue_date || '', dueDate: d.due_date || '', ticketSource: d.ticket_source || '',
+    route: d.route || '', flightDate: d.flight_date || '', returnDate: d.return_date || '', issueDate: d.issue_date || '', dueDate: d.due_date || '', ticketSource: d.ticket_source || '',
     ticketAmount: d.ticket_amount, costAmount: d.cost_amount, __paidHint: d.paid, notes: d.notes || '', companyId: d.company_id || '', paymentTarget: 'self', ...costToForm(d),
   }),
   toPayload: (f, { editing }) => ({
     customerName: f.customerName.trim(), phoneNumber: f.phoneNumber, ticketCode: f.ticketCode, airline: f.airline, route: f.route,
-    flightDate: f.flightDate || null, issueDate: f.issueDate || null, dueDate: f.dueDate || null, ticketSource: f.ticketSource,
+    flightDate: f.flightDate || null, returnDate: f.returnDate || null, issueDate: f.issueDate || null, dueDate: f.dueDate || null, ticketSource: f.ticketSource,
     ticketAmount: num(f.ticketAmount), costAmount: num(f.costAmount), notes: f.notes, companyId: f.companyId || null,
     ...(editing ? {} : { paid: num(f.paid), paymentTarget: f.paymentTarget }),
     ...costToPayload(f, { editing, ticketKind: true }),
   }),
-  validate: baseValidate('ticketAmount', 'tiền vé'),
+  validate: (f) => baseValidate('ticketAmount', 'tiền vé')(f)
+    || (f.returnDate && f.flightDate && f.returnDate < f.flightDate ? 'Ngày về phải từ ngày bay (chiều đi) trở đi' : null),
   form: {
     amountField: 'ticketAmount', dateField: 'issueDate', ticketKind: true,
     fields: [
@@ -164,6 +166,7 @@ export const debtsConfig = {
       { key: 'airline', label: 'Hãng bay', type: 'datalist', options: AIRLINES, placeholder: 'VD: Vietnam Airlines' },
       { key: 'route', label: 'Hành trình', type: 'datalist', upper: true, options: (ctx) => [...new Set([...(ctx.lists.routes || []), ...DEFAULT_ROUTES])], placeholder: 'VD: HAN-SGN' },
       { key: 'flightDate', label: 'Ngày bay', type: 'date' },
+      { key: 'returnDate', label: 'Ngày về (khứ hồi)', type: 'date', hint: 'Để trống nếu vé một chiều. Có ngày về thì trang Sắp bay nhắc check-in cả chiều về.' },
       { key: 'issueDate', label: 'Ngày xuất vé', type: 'date' },
       dueField,
       { key: 'ticketSource', label: 'Nguồn xuất vé', type: 'datalist', options: (ctx) => ctx.sources, placeholder: 'VD: Ngọc Mai, website…' },
@@ -175,15 +178,19 @@ export const debtsConfig = {
   columns: [
     nameCol((r) => [r.phone_number, r.ticket_code].filter(Boolean).join(' · ')),
     { key: 'route', label: 'Hành trình', render: (r) => r.route ? <Badge tone="brand">{r.route}</Badge> : <span className="text-ink-faint">—</span> },
-    { key: 'flight_date', label: 'Ngày bay', sortable: true, render: (r) => <DateCell value={r.flight_date} /> },
+    { key: 'flight_date', label: 'Ngày bay', sortable: true, render: (r) => (r.return_date ? (
+      <div className="flex flex-col gap-0.5">
+        <DateCell value={r.flight_date} />
+        <span className="inline-flex items-center gap-1 text-xs text-ink-muted"><span className="font-semibold">Về</span><DateCell value={r.return_date} /></span>
+      </div>
+    ) : <DateCell value={r.flight_date} />) },
     { key: 'airline', label: 'Hãng', render: (r) => <span className="text-ink-soft">{r.airline || '—'}</span> },
-    { key: 'checked_in', label: 'Check-in', align: 'center', defaultVisible: false, render: (r, ctx) => (
-      <button type="button" title={r.checked_in ? 'Đã check-in — bấm để bỏ' : 'Chưa check-in — bấm để đánh dấu'} disabled={r.user_id !== ctx.currentUserId}
-        onClick={async (e) => { e.stopPropagation(); try { await api.put(`/debts/${r.id}/checkin`, { checkedIn: !r.checked_in }); ctx.reload(); window.dispatchEvent(new CustomEvent('data:debts-changed')); } catch (err) { ctx.toast.error(err.message); } }}
-        className={`inline-flex ${r.checked_in ? 'text-success-600' : 'text-ink-faint hover:text-ink'} disabled:cursor-default`}>
-        {r.checked_in ? <CheckCircle2 size={18} /> : <Circle size={18} />}
-      </button>
-    ) },
+    { key: 'checked_in', label: 'Check-in', align: 'center', defaultVisible: false, render: (r, ctx) => (r.return_date ? (
+      <span className="inline-flex items-center gap-2">
+        <CheckinToggle r={r} ctx={ctx} leg="outbound" label="Đi" />
+        <CheckinToggle r={r} ctx={ctx} leg="return" label="Về" />
+      </span>
+    ) : <CheckinToggle r={r} ctx={ctx} leg="outbound" />) },
     statusCol,
     { key: 'issue_date', label: 'Ngày xuất', sortable: true, defaultVisible: false, render: (r) => formatDate(r.issue_date) },
     { key: 'ticket_source', label: 'Nguồn vé', defaultVisible: false, render: (r) => r.ticket_source || <span className="text-ink-faint">—</span> },
@@ -196,7 +203,7 @@ export const debtsConfig = {
     return [
       { label: 'Khách hàng', value: (r) => r.customer_name, width: 22 }, c.company, { label: 'SĐT', value: (r) => r.phone_number || '' },
       { label: 'Mã vé', value: (r) => r.ticket_code || '' }, { label: 'Hãng', value: (r) => r.airline || '', width: 16 }, { label: 'Nguồn vé', value: (r) => r.ticket_source || '' },
-      { label: 'Hành trình', value: (r) => r.route || '' }, { label: 'Ngày bay', value: (r) => formatDate(r.flight_date) }, { label: 'Ngày xuất vé', value: (r) => formatDate(r.issue_date) },
+      { label: 'Hành trình', value: (r) => r.route || '' }, { label: 'Ngày bay', value: (r) => formatDate(r.flight_date) }, { label: 'Ngày về', value: (r) => formatDate(r.return_date) }, { label: 'Ngày xuất vé', value: (r) => formatDate(r.issue_date) },
       ...lifecycleExport('ticket_amount'),
       { label: 'Tiền vé', value: (r) => num(r.ticket_amount), money: true }, { label: 'Giá gốc', value: (r) => num(r.cost_amount), money: true },
       profitExport('ticket_amount'), ...costExportCols({ ticketKind: true }), { label: 'Đã thanh toán', value: (r) => num(r.paid), money: true },
@@ -209,14 +216,15 @@ export const debtsConfig = {
     { key: 'ticketCode', label: 'Mã vé', aliases: ['ma ve', 'code', 'ticket'] },
     { key: 'airline', label: 'Hãng', aliases: ['hang', 'hãng bay', 'hãng hàng không', 'airline'] },
     { key: 'route', label: 'Hành trình', aliases: ['chặng', 'tuyến', 'route', 'chang'] },
-    { key: 'flightDate', label: 'Ngày bay', aliases: ['ngay bay', 'flight date', 'ngày khởi hành'] },
+    { key: 'flightDate', label: 'Ngày bay', aliases: ['ngay bay', 'flight date', 'ngày khởi hành', 'ngày đi', 'ngay di'] },
+    { key: 'returnDate', label: 'Ngày về', aliases: ['ngay ve', 'return date', 'chiều về', 'ngày bay về', 'khứ hồi'] },
     { key: 'issueDate', label: 'Ngày xuất vé', aliases: ['ngay xuat', 'issue date', 'ngày xuất', 'ngày'] },
     { key: 'ticketAmount', label: 'Tiền vé', required: true, aliases: ['so tien', 'số tiền', 'amount', 'giá vé', 'tổng tiền'] },
     { key: 'costAmount', label: 'Giá gốc', aliases: ['gia goc', 'giá vốn', 'cost'] },
     { key: 'paid', label: 'Đã trả', aliases: ['da tra', 'đã thanh toán', 'paid', 'thanh toán'] },
     { key: 'notes', label: 'Ghi chú', aliases: ['ghi chu', 'note', 'notes', 'diễn giải'] },
   ],
-  importSample: { customerName: 'Nguyễn Văn A', phoneNumber: '0901234567', ticketCode: 'VN123', airline: 'Vietnam Airlines', route: 'HAN-SGN', flightDate: '20/12/2025', issueDate: '01/12/2025', ticketAmount: 2500000, costAmount: 2200000, paid: 1000000, notes: 'Khách quen' },
+  importSample: { customerName: 'Nguyễn Văn A', phoneNumber: '0901234567', ticketCode: 'VN123', airline: 'Vietnam Airlines', route: 'HAN-SGN', flightDate: '20/12/2025', returnDate: '27/12/2025', issueDate: '01/12/2025', ticketAmount: 2500000, costAmount: 2200000, paid: 1000000, notes: 'Khách quen' },
   extraActions: (ctx, { open }) => (
     <>
       <Button variant="secondary" icon={Route} onClick={() => open('routes')}>Hành trình</Button>

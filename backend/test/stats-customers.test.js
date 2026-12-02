@@ -86,7 +86,7 @@ test('stats: counts/byType/monthly 12 tháng/todo', async () => {
   // todo
   assert.equal(s.todo.flightsTomorrow.length, 1);
   const f = s.todo.flightsTomorrow[0];
-  assert.deepEqual(Object.keys(f).sort(), ['airline', 'checked_in', 'customer_name', 'flight_date', 'id', 'phone_number', 'route', 'ticket_code'].sort());
+  assert.deepEqual(Object.keys(f).sort(), ['airline', 'checked_in', 'customer_name', 'flight_date', 'id', 'leg', 'phone_number', 'route', 'ticket_code'].sort());
   assert.equal(f.flight_date, tomorrow);
   assert.equal(f.checked_in, false);
 
